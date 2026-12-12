@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Painel Admin & Robôs IA — TemDeTudo</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    body { background: #f1f5f9; }
+    .admin-layout { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+    .sidebar { background: #0f172a; color: #e2e8f0; padding: 24px 16px; display: flex; flex-direction: column; gap: 6px; }
+    .sidebar h2 { font-size: 18px; color: #fff; margin-bottom: 18px; padding: 0 10px; }
+    .nav-btn { background: transparent; border: none; color: #cbd5e1; text-align: left; padding: 11px 12px; border-radius: 10px; font-weight: 600; font-size: 14px; cursor: pointer; }
+    .nav-btn:hover, .nav-btn.active { background: #1e293b; color: #fff; }
+    .nav-btn.active { border-left: 3px solid var(--accent); }
+    .main-area { padding: 28px; overflow-x: auto; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .kpi { background: #fff; padding: 18px; border-radius: 14px; border: 1px solid var(--border); }
+    .kpi span { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .kpi strong { display: block; font-size: 26px; margin-top: 4px; color: var(--text); }
+    .robot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .robot-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+    .panel { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-size: 11px; text-transform: uppercase; color: var(--muted); background: #f8fafc; }
+    .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .pill-ok { background: #dcfce7; color: #166534; }
+    .pill-warn { background: #fef9c3; color: #854d0e; }
+    .pill-info { background: #e0e7ff; color: #3730a3; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    .login-screen { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+    .login-card { background: #fff; padding: 32px; border-radius: 18px; width: 100%; max-width: 380px; border: 1px solid var(--border); box-shadow: var(--shadow); }
+    .campaign-card { border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 12px; background: #f8fafc; }
+    .campaign-card pre { white-space: pre-wrap; font-family: inherit; font-size: 13px; margin: 10px 0; color: #334155; }
+    @media (max-width: 820px) { .admin-layout { grid-template-columns: 1fr; } .sidebar { flex-direction: row; flex-wrap: wrap; } }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="login-screen">
+    <div class="login-card">
+      <h2 style="margin-bottom:6px;">🤖 Painel TemDeTudo</h2>
+      <p style="font-size:13px; color:var(--muted); margin-bottom:18px;">Acesse a central de robôs, pedidos e configurações da loja.</p>
+      <form onsubmit="doLogin(event)">
+        <div class="form-group" style="margin-bottom:14px;">
+          <label>Senha de Administrador (padrão: admin123)</label>
+          <input type="password" id="adminPwd" value="admin123" required />
+        </div>
+        <button class="btn btn-primary" style="width:100%;" type="submit">Entrar no Painel</button>
+      </form>
+      <div style="margin-top:14px; text-align:center;">
+        <a href="/" style="font-size:13px; color:var(--primary); text-decoration:none;">← Voltar para a Loja</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="adminView" class="admin-layout" style="display:none;">
+    <aside class="sidebar">
+      <h2>⚡ TemDeTudo IA</h2>
+      <button class="nav-btn active" onclick="showTab('overview', this)">📊 Visão Geral & Robôs</button>
+      <button class="nav-btn" onclick="showTab('products', this)">🛍️ Produtos (<span id="navProdCount">0</span>)</button>
+      <button class="nav-btn" onclick="showTab('orders', this)">📦 Pedidos (<span id="navOrderCount">0</span>)</button>
+      <button class="nav-btn" onclick="showTab('campaigns', this)">📣 Campanhas IA (<span id="navCampCount">0</span>)</button>
+      <button class="nav-btn" onclick="showTab('settings', this)">⚙️ Configurações & APIs</button>
+      <div style="margin-top:auto; padding-top:20px; display:flex; flex-direction:column; gap:8px;">
+        <a href="/" class="btn btn-accent" style="text-align:center;">🌐 Ver Loja ao Vivo</a>
+        <button class="btn btn-outline" style="background:transparent; color:#94a3b8; border-color:#334155;" onclick="logout()">Sair</button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <!-- TAB 1: OVERVIEW & ROBOTS -->
+      <section id="tab-overview" class="tab active">
+        <h1 style="margin-bottom:18px;">Central de Automação da Loja</h1>
+        <div class="panel" style="background:linear-gradient(135deg, #0f172a, #312e81); color:#fff; border:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+            <div>
+              <div style="font-size:12px; text-transform:uppercase; letter-spacing:0.6px; color:#a5b4fc; font-weight:700;">🎯 Meta Inicial de Escala</div>
+              <h2 style="margin:4px 0;">100 Vendas / Dia — <span id="goalProgressText">0 / 100 pedidos hoje</span></h2>
+              <p style="font-size:13px; color:#cbd5e1;" id="goalProjectionText">Calculando projeção de lucro com sua margem atual...</p>
+            </div>
+            <div style="text-align:right;">
+              <div style="font-size:12px; color:#a5b4fc;">Margem Média do Catálogo</div>
+              <strong style="font-size:26px; color:#34d399;" id="goalAvgMargin">0%</strong>
+            </div>
+          </div>
+          <div style="background:rgba(255,255,255,0.15); height:10px; border-radius:999px; margin-top:14px; overflow:hidden;">
+            <div id="goalProgressBar" style="background:#10b981; height:100%; width:2%; transition:width 0.4s;"></div>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi"><span>Faturamento Pago</span><strong id="kpiRevenue">R$ 0,00</strong></div>
+          <div class="kpi"><span>Lucro Estimado</span><strong id="kpiProfit" style="color:var(--accent-dark);">R$ 0,00</strong></div>
+          <div class="kpi"><span>Pedidos Recebidos</span><strong id="kpiOrders">0</strong></div>
+          <div class="kpi"><span>Produtos Ativos</span><strong id="kpiProducts">0</strong></div>
+        </div>
+
+        <div class="robot-grid">
+          <div class="robot-card">
+            <h3>🤖 Robô 1 — Caçador de Tendências</h3>
+            <p style="font-size:13px; color:var(--muted);">Descobre novos produtos virais, calcula margem de lucro e publica automaticamente na loja.</p>
+            <button class="btn btn-primary" id="btnRobo1" onclick="runRobot('trend-hunter', 'btnRobo1')">⚡ Caçar +2 Produtos Agora</button>
+          </div>
+          <div class="robot-card">
+            <h3>📣 Robô 2 — Criador de Campanhas</h3>
+            <p style="font-size:13px; color:var(--muted);">Gera roteiros de Reels/TikTok, anúncios Meta Ads e mensagens de WhatsApp para os produtos.</p>
+            <button class="btn btn-primary" id="btnRobo2" onclick="runRobot('campaigns', 'btnRobo2')">🎬 Gerar Campanhas Agora</button>
+          </div>
+          <div class="robot-card">
+            <h3>🚀 Ciclo Automático Completo</h3>
+            <p style="font-size:13px; color:var(--muted);">Executa Robô 1 + Robô 2 de uma vez (o mesmo ciclo que roda automaticamente todo dia).</p>
+            <button class="btn btn-accent" id="btnCycle" onclick="runRobot('daily-cycle', 'btnCycle')">🔥 Rodar Ciclo Completo</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3 style="margin-bottom:12px;">📜 Histórico de Execução dos Robôs</h3>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Data/Hora</th><th>Robô</th><th>Status</th><th>Resumo</th></tr></thead>
+              <tbody id="logsTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: PRODUCTS -->
+      <section id="tab-products" class="tab">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+          <h1>Catálogo de Produtos</h1>
+          <button class="btn btn-primary" onclick="runRobot('trend-hunter', null)">+ Caçar Novos com IA</button>
+        </div>
+        <div class="panel" style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>Produto</th><th>Categoria</th><th>Custo</th><th>Venda</th><th>Lucro / Margem</th><th>Fornecedores (Buscar Menor Preço)</th><th>Status</th><th>Ações</th></tr></thead>
+            <tbody id="productsTable"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 3: ORDERS -->
+      <section id="tab-orders" class="tab">
+        <h1 style="margin-bottom:16px;">Pedidos & Despacho Automático (Robô 3)</h1>
+        <div class="panel" style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>Código</th><th>Cliente</th><th>Total</th><th>Lucro Est.</th><th>Pagamento</th><th>Fulfillment</th><th>Rastreio</th><th>Ações</th></tr></thead>
+            <tbody id="ordersTable"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 4: CAMPAIGNS -->
+      <section id="tab-campaigns" class="tab">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+          <h1>Campanhas & Roteiros Gerados pela IA</h1>
+          <button class="btn btn-primary" onclick="runRobot('campaigns', null)">+ Gerar Novas Campanhas</button>
+        </div>
+        <div id="campaignsList"></div>
+      </section>
+
+      <!-- TAB 5: SETTINGS -->
+      <section id="tab-settings" class="tab">
+        <h1 style="margin-bottom:16px;">Configurações da Loja & Integrações</h1>
+        <div class="panel">
+          <form id="settingsForm" onsubmit="saveSettings(event)">
+            <div class="form-grid">
+              <div class="form-group"><label>Nome da Loja</label><input name="store_name" /></div>
+              <div class="form-group"><label>WhatsApp da Loja (com 55+DDD)</label><input name="store_whatsapp" /></div>
+              <div class="form-group"><label>Chave Pix Direta (Celular, E-mail, CPF ou Aleatória)</label><input name="pix_key" placeholder="+5583993415791" /></div>
+              <div class="form-group"><label>Nome do Titular do Pix</label><input name="pix_merchant_name" placeholder="Nome completo" /></div>
+              <div class="form-group"><label>Cidade do Pix</label><input name="pix_merchant_city" placeholder="BRASIL" /></div>
+              <div class="form-group full"><label>Slogan / Descrição</label><input name="store_tagline" /></div>
+              <div class="form-group"><label>Multiplicador de Margem (ex: 2.6 = 160% markup)</label><input name="default_margin" type="number" step="0.1" /></div>
+              <div class="form-group"><label>Frete Grátis a partir de (R$)</label><input name="free_shipping_min" type="number" step="0.01" /></div>
+              <div class="form-group"><label>Desconto no Pix (%)</label><input name="pix_discount_percent" type="number" /></div>
+              <div class="form-group"><label>Agendamento Diário (Cron - padrão 08:00)</label><input name="cron_schedule" /></div>
+              <div class="form-group">
+                <label>Publicar produtos do Robô 1 automaticamente?</label>
+                <select name="auto_publish"><option value="true">Sim (100% automático)</option><option value="false">Não (salvar como rascunho)</option></select>
+              </div>
+              <div class="form-group">
+                <label>Despachar pedidos pagos automaticamente (Robô 3)?</label>
+                <select name="auto_fulfill"><option value="true">Sim (100% automático)</option><option value="false">Não (manual)</option></select>
+              </div>
+              <div class="form-group">
+                <label>Agendador Diário Ativo?</label>
+                <select name="cron_enabled"><option value="true">Ativado</option><option value="false">Pausado</option></select>
+              </div>
+              <div class="form-group full"><label>Chave API Gemini (Opcional — gera produtos/campanhas ilimitados com IA)</label><input name="gemini_api_key" placeholder="Cole sua GEMINI_API_KEY aqui" /></div>
+              <div class="form-group full"><label>Mercado Pago Access Token (Opcional — ativa Pix real na sua conta)</label><input name="mp_access_token" placeholder="APP_USR-..." /></div>
+              <div class="form-group"><label>Meta Pixel ID (Facebook / Instagram Ads)</label><input name="meta_pixel_id" placeholder="Ex: 123456789012345" /></div>
+              <div class="form-group"><label>TikTok Pixel ID (TikTok Ads)</label><input name="tiktok_pixel_id" placeholder="Ex: CXXXXXXXXXXXX" /></div>
+              <div class="form-group"><label>Evolution API URL (Opcional — WhatsApp real)</label><input name="evolution_api_url" placeholder="https://sua-evolution.com" /></div>
+              <div class="form-group"><label>Evolution API Key</label><input name="evolution_api_key" /></div>
+              <div class="form-group"><label>Evolution Instance</label><input name="evolution_instance" /></div>
+            </div>
+            <button type="submit" class="btn btn-accent" style="margin-top:18px; padding:12px 24px;">💾 Salvar Configurações</button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TemDeTudo — Loja Automatizada com IA</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="announcement" id="announcementBar">
+    ⚡ Frete Grátis acima de R$ 149,90 • 5% OFF no Pix • Cupom <strong>BEMVINDO10</strong> (10% OFF)
+  </div>
+
+  <header class="header">
+    <div class="header-inner">
+      <a href="/" class="brand">
+        <div class="brand-icon">⚡</div>
+        <span id="storeName">TemDeTudo</span>
+      </a>
+
+      <div class="search-box">
+        <span>🔍</span>
+        <input type="text" id="searchInput" placeholder="Buscar produtos virais, casa, tech, pet..." />
+      </div>
+
+      <div class="header-actions">
+        <button class="btn btn-outline" onclick="openTrackModal()">📦 Rastrear</button>
+        <a href="/admin" class="btn btn-outline">🤖 Painel IA</a>
+        <button class="btn cart-btn" onclick="toggleCart(true)">
+          🛒 Carrinho <span class="cart-badge" id="cartCount">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <div class="hero-tag">🤖 Loja 100% Automatizada com IA • Novos Achadinhos Todo Dia</div>
+        <h1 id="heroTitle">Os produtos mais desejados do momento em um só lugar.</h1>
+        <p id="storeTagline">Achadinhos virais, tecnologia, casa e bem-estar selecionados diariamente pela nossa IA com envio rastreado para todo o Brasil.</p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-accent" onclick="document.getElementById('catalogo').scrollIntoView({behavior:'smooth'})">Ver Ofertas de Hoje</button>
+          <button class="btn btn-outline" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.25);" onclick="toggleChat(true)">💬 Falar com Atendente IA</button>
+        </div>
+      </div>
+      <div class="hero-badges">
+        <div class="trust-card">
+          <strong>⚡ Pix com 5% OFF</strong>
+          <span>Aprovação e despacho automático imediato</span>
+        </div>
+        <div class="trust-card">
+          <strong>🚚 Envio Rastreado</strong>
+          <span>Código de rastreio enviado automaticamente</span>
+        </div>
+        <div class="trust-card">
+          <strong>🔒 Compra Protegida</strong>
+          <span>Garantia de 90 dias em toda a loja</span>
+        </div>
+        <div class="trust-card">
+          <strong>🤖 Catálogo Vivo</strong>
+          <span>Atualizado todo dia por robôs de tendências</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="catalogo">
+      <div class="toolbar">
+        <div class="categories" id="categoryPills"></div>
+        <select class="sort-select" id="sortSelect">
+          <option value="newest">Mais recentes</option>
+          <option value="price_asc">Menor preço</option>
+          <option value="price_desc">Maior preço</option>
+          <option value="rating">Melhor avaliados</option>
+        </select>
+      </div>
+
+      <div class="grid" id="productGrid"></div>
+    </section>
+  </main>
+
+  <!-- Cart Drawer -->
+  <div class="overlay drawer-overlay" id="cartOverlay" onclick="if(event.target===this) toggleCart(false)">
+    <div class="drawer">
+      <div class="drawer-header">
+        <h3>🛒 Seu Carrinho</h3>
+        <button class="close-btn" onclick="toggleCart(false)">×</button>
+      </div>
+      <div class="drawer-body">
+        <div class="shipping-bar" id="shippingProgress"></div>
+        <div id="cartItems"></div>
+        <div style="margin-top:16px; display:flex; gap:8px;">
+          <input type="text" id="couponInput" placeholder="Cupom (ex: BEMVINDO10)" style="flex:1; padding:9px 12px; border:1px solid var(--border); border-radius:8px;" />
+          <button class="btn btn-outline" onclick="applyCoupon()">Aplicar</button>
+        </div>
+        <div id="couponFeedback" style="font-size:12px; margin-top:6px; color:var(--accent-dark); font-weight:600;"></div>
+      </div>
+      <div class="drawer-footer">
+        <div style="display:flex; justify-content:space-between; margin-bottom:6px; font-size:14px;">
+          <span>Subtotal</span><strong id="cartSubtotal">R$ 0,00</strong>
+        </div>
+        <div style="display:flex; justify-content:space-between; margin-bottom:14px; font-size:16px;">
+          <span>Total estimado</span><strong id="cartTotal">R$ 0,00</strong>
+        </div>
+        <button class="btn btn-accent" style="width:100%; padding:13px;" onclick="openCheckout()">Finalizar Compra Segura →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Product Detail Modal -->
+  <div class="overlay" id="productModal" onclick="if(event.target===this) closeModal('productModal')">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="pmTitle">Produto</h3>
+        <button class="close-btn" onclick="closeModal('productModal')">×</button>
+      </div>
+      <div class="modal-body" id="pmBody"></div>
+    </div>
+  </div>
+
+  <!-- Checkout Modal -->
+  <div class="overlay" id="checkoutModal" onclick="if(event.target===this) closeModal('checkoutModal')">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>🔒 Finalizar Pedido</h3>
+        <button class="close-btn" onclick="closeModal('checkoutModal')">×</button>
+      </div>
+      <div class="modal-body" id="checkoutBody">
+        <form id="checkoutForm" onsubmit="submitOrder(event)">
+          <div class="form-grid">
+            <div class="form-group full">
+              <label>Nome completo</label>
+              <input required name="customer_name" placeholder="Ex: João Silva" />
+            </div>
+            <div class="form-group">
+              <label>E-mail</label>
+              <input required type="email" name="customer_email" placeholder="seu@email.com" />
+            </div>
+            <div class="form-group">
+              <label>WhatsApp (com DDD)</label>
+              <input required name="customer_phone" placeholder="(11) 99999-9999" />
+            </div>
+            <div class="form-group">
+              <label>CPF</label>
+              <input required name="customer_cpf" placeholder="000.000.000-00" />
+            </div>
+            <div class="form-group">
+              <label>CEP (preenche automático)</label>
+              <input required name="address_cep" id="cepInput" placeholder="01001-000" onblur="lookupCep()" />
+            </div>
+            <div class="form-group">
+              <label>Rua / Avenida</label>
+              <input required name="address_street" id="streetInput" />
+            </div>
+            <div class="form-group">
+              <label>Número / Compl.</label>
+              <input required name="address_number" placeholder="123" />
+            </div>
+            <div class="form-group">
+              <label>Cidade</label>
+              <input required name="address_city" id="cityInput" />
+            </div>
+            <div class="form-group">
+              <label>Estado (UF)</label>
+              <input required name="address_state" id="stateInput" maxlength="2" />
+            </div>
+          </div>
+
+          <h4 style="margin-top:16px;">Forma de Pagamento</h4>
+          <div class="pay-methods">
+            <div class="pay-option active" id="optPix" onclick="selectPayMethod('pix')">
+              <strong>⚡ Pix Instantâneo</strong>
+              <div style="font-size:12px; color:var(--accent-dark);">5% de desconto extra</div>
+            </div>
+            <div class="pay-option" id="optCard" onclick="selectPayMethod('cartao')">
+              <strong>💳 Cartão de Crédito</strong>
+              <div style="font-size:12px; color:var(--muted);">Em até 12x sem juros</div>
+            </div>
+          </div>
+
+          <div id="checkoutSummary" style="background:#f8fafc; padding:12px; border-radius:10px; margin-bottom:14px; font-size:14px;"></div>
+
+          <button type="submit" class="btn btn-accent" style="width:100%; padding:14px; font-size:15px;" id="submitOrderBtn">
+            Confirmar Pedido Agora
+          </button>
+        </form>
+        <div id="orderConfirmation" style="display:none;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Track Order Modal -->
+  <div class="overlay" id="trackModal" onclick="if(event.target===this) closeModal('trackModal')">
+    <div class="modal" style="max-width:540px;">
+      <div class="modal-header">
+        <h3>📦 Rastrear meu Pedido</h3>
+        <button class="close-btn" onclick="closeModal('trackModal')">×</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex; gap:8px; margin-bottom:16px;">
+          <input id="trackQuery" placeholder="Digite o código (ex: TDT-XXXXX) ou seu e-mail" style="flex:1; padding:10px 12px; border:1px solid var(--border); border-radius:10px;" />
+          <button class="btn btn-primary" onclick="searchOrder()">Buscar</button>
+        </div>
+        <div id="trackResults"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating AI Chat -->
+  <button class="chat-fab" onclick="toggleChat()">🤖 Atendente IA 24h</button>
+  <div class="chat-box" id="chatBox">
+    <div class="modal-header" style="background:var(--primary); color:#fff;">
+      <strong style="font-size:14px;">🤖 Assistente Virtual TemDeTudo</strong>
+      <button class="close-btn" style="background:rgba(255,255,255,0.2); color:#fff;" onclick="toggleChat(false)">×</button>
+    </div>
+    <div class="chat-messages" id="chatMessages">
+      <div class="msg bot">Oi! 👋 Sou o assistente automático da loja. Posso recomendar produtos, passar cupons ou rastrear seu pedido (é só enviar o código TDT-...). Como posso ajudar?</div>
+    </div>
+    <form class="chat-input-row" onsubmit="sendChat(event)">
+      <input id="chatInput" placeholder="Pergunte algo ou digite TDT-..." />
+      <button class="btn btn-primary" type="submit" style="padding:8px 14px;">Enviar</button>
+    </form>
+  </div>
+
+  <script src="/store.js"></script>
+</body>
+</html>

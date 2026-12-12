@@ -1,0 +1,453 @@
+let storeConfig = { name: 'TemDeTudo', free_shipping_min: 149.9, pix_discount_percent: 5 };
+let allProducts = [];
+let activeCategory = 'Todos';
+let cart = JSON.parse(localStorage.getItem('tdt_cart') || '[]');
+let appliedCoupon = '';
+let selectedPayMethod = 'pix';
+
+const fmtBRL = (v) =>
+  Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+function initPixels(metaId, tiktokId) {
+  if (metaId && !window.fbq) {
+    !(function (f, b, e, v, n, t, s) {
+      if (f.fbq) return;
+      n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); };
+      if (!f._fbq) f._fbq = n;
+      n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = [];
+      t = b.createElement(e); t.async = !0; t.src = v;
+      s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s);
+    })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+    window.fbq('init', metaId);
+    window.fbq('track', 'PageView');
+  }
+  if (tiktokId && !window.ttq) {
+    !(function (w, d, t) {
+      w.TiktokAnalyticsObject = t;
+      var ttq = (w[t] = w[t] || []);
+      ttq.methods = ['page', 'track', 'identify', 'instances', 'debug', 'on', 'off', 'once', 'ready', 'alias', 'group', 'enableCookie'];
+      ttq.setAndDefer = function (t, e) { t[e] = function () { t.push([e].concat(Array.prototype.slice.call(arguments, 0))); }; };
+      for (var i = 0; i < ttq.methods.length; i++) ttq.setAndDefer(ttq, ttq.methods[i]);
+      ttq.load = function (e) {
+        var s = d.createElement('script'); s.async = true;
+        s.src = 'https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=' + e + '&lib=' + t;
+        d.getElementsByTagName('head')[0].appendChild(s);
+      };
+      ttq.load(tiktokId);
+      ttq.page();
+    })(window, document, 'ttq');
+  }
+}
+
+function trackPixelEvent(eventName, params = {}) {
+  try {
+    if (window.fbq) window.fbq('track', eventName, params);
+    if (window.ttq) window.ttq.track(eventName, params);
+  } catch {}
+}
+
+async function loadStore() {
+  const res = await fetch('/api/store');
+  const data = await res.json();
+  storeConfig = data.store;
+  allProducts = data.products;
+  initPixels(storeConfig.meta_pixel_id, storeConfig.tiktok_pixel_id);
+
+  document.getElementById('storeName').textContent = storeConfig.name;
+  document.getElementById('storeTagline').textContent = storeConfig.tagline;
+  document.getElementById('announcementBar').innerHTML =
+    `⚡ Frete Grátis acima de ${fmtBRL(storeConfig.free_shipping_min)} • ${storeConfig.pix_discount_percent}% OFF no Pix • Cupom <strong>BEMVINDO10</strong> (10% OFF)`;
+
+  renderCategories(data.categories);
+  renderProducts();
+  updateCartUI();
+}
+
+function renderCategories(categories) {
+  const wrap = document.getElementById('categoryPills');
+  const list = ['Todos', ...categories];
+  wrap.innerHTML = list
+    .map(
+      (c) =>
+        `<button class="cat-pill ${c === activeCategory ? 'active' : ''}" onclick="setCategory('${c.replace(/'/g, "\\'")}')">${c}</button>`
+    )
+    .join('');
+}
+
+function setCategory(cat) {
+  activeCategory = cat;
+  renderCategories([...new Set(allProducts.map((p) => p.category))]);
+  renderProducts();
+}
+
+function renderProducts() {
+  const q = document.getElementById('searchInput').value.trim().toLowerCase();
+  const sort = document.getElementById('sortSelect').value;
+
+  let list = allProducts.filter((p) => {
+    const matchCat = activeCategory === 'Todos' || p.category === activeCategory;
+    const matchQ =
+      !q ||
+      p.title.toLowerCase().includes(q) ||
+      p.short_description.toLowerCase().includes(q) ||
+      p.category.toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+
+  if (sort === 'price_asc') list.sort((a, b) => a.price - b.price);
+  if (sort === 'price_desc') list.sort((a, b) => b.price - a.price);
+  if (sort === 'rating') list.sort((a, b) => b.rating - a.rating);
+
+  const grid = document.getElementById('productGrid');
+  if (list.length === 0) {
+    grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:40px; color:var(--muted);">Nenhum produto encontrado.</div>`;
+    return;
+  }
+
+  grid.innerHTML = list
+    .map((p) => {
+      const discount = Math.max(5, Math.round((1 - p.price / p.compare_at_price) * 100));
+      const pixPrice = p.price * (1 - storeConfig.pix_discount_percent / 100);
+      return `
+        <article class="card">
+          <div class="card-img-wrap" onclick="openProduct(${p.id})">
+            <img src="${p.image_url}" alt="${p.title}" loading="lazy" onerror="this.src='https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80'" />
+            ${p.badge ? `<span class="card-badge">${p.badge}</span>` : ''}
+            <span class="card-discount">-${discount}%</span>
+          </div>
+          <div class="card-body">
+            <div class="card-cat">${p.category}</div>
+            <div class="card-title" onclick="openProduct(${p.id})">${p.title}</div>
+            <div class="card-rating">★★★★★ <span>${p.rating} (${p.reviews_count})</span></div>
+            <div class="price-block">
+              <div class="compare-price">${fmtBRL(p.compare_at_price)}</div>
+              <div class="main-price">${fmtBRL(p.price)}</div>
+              <div class="pix-price">⚡ ${fmtBRL(pixPrice)} no Pix (${storeConfig.pix_discount_percent}% OFF)</div>
+              <div class="card-actions">
+                <button class="btn btn-primary" onclick="addToCart(${p.id}, true)">Comprar</button>
+                <button class="btn btn-outline" onclick="addToCart(${p.id}, false)" title="Adicionar ao carrinho">+ 🛒</button>
+              </div>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+function openProduct(id) {
+  const p = allProducts.find((x) => x.id === id);
+  if (!p) return;
+  const pixPrice = p.price * (1 - storeConfig.pix_discount_percent / 100);
+  document.getElementById('pmTitle').textContent = p.title;
+  document.getElementById('pmBody').innerHTML = `
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px,1fr)); gap:20px;">
+      <img src="${p.image_url}" style="width:100%; border-radius:14px; object-fit:cover; max-height:320px;" />
+      <div>
+        <div class="card-cat">${p.category} • ${p.supplier_name}</div>
+        <div class="card-rating" style="margin:6px 0 12px;">★★★★★ <span>${p.rating} (${p.reviews_count} avaliações)</span></div>
+        <div class="compare-price">${fmtBRL(p.compare_at_price)}</div>
+        <div class="main-price" style="font-size:28px;">${fmtBRL(p.price)}</div>
+        <div class="pix-price" style="font-size:14px;">⚡ ${fmtBRL(pixPrice)} no Pix ou até 12x de ${fmtBRL(p.price / 12)}</div>
+        <div style="margin:14px 0; font-size:14px; color:#334155;">${p.description_html}</div>
+        <button class="btn btn-accent" style="width:100%; padding:13px;" onclick="closeModal('productModal'); addToCart(${p.id}, true);">
+          Adicionar e Comprar Agora
+        </button>
+      </div>
+    </div>
+  `;
+  document.getElementById('productModal').classList.add('open');
+}
+
+function saveCart() {
+  localStorage.setItem('tdt_cart', JSON.stringify(cart));
+  updateCartUI();
+}
+
+function addToCart(productId, openDrawer = false) {
+  const p = allProducts.find((x) => x.id === productId);
+  if (!p) return;
+  const existing = cart.find((c) => c.product_id === productId);
+  if (existing) existing.quantity += 1;
+  else cart.push({ product_id: p.id, title: p.title, price: p.price, image_url: p.image_url, quantity: 1 });
+  saveCart();
+  trackPixelEvent('AddToCart', { content_name: p.title, value: p.price, currency: 'BRL' });
+  if (openDrawer) toggleCart(true);
+}
+
+function changeQty(productId, delta) {
+  const item = cart.find((c) => c.product_id === productId);
+  if (!item) return;
+  item.quantity += delta;
+  if (item.quantity <= 0) cart = cart.filter((c) => c.product_id !== productId);
+  saveCart();
+}
+
+function getCartTotals() {
+  const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
+  let discount = 0;
+  if (appliedCoupon === 'BEMVINDO10') discount = subtotal * 0.1;
+  if (appliedCoupon === 'VIP15') discount = subtotal * 0.15;
+  const shipping = subtotal === 0 || subtotal >= storeConfig.free_shipping_min ? 0 : 19.9;
+  const pixDiscount = selectedPayMethod === 'pix' ? (subtotal - discount) * (storeConfig.pix_discount_percent / 100) : 0;
+  const total = Math.max(0, subtotal - discount - pixDiscount + shipping);
+  return { subtotal, discount: discount + pixDiscount, shipping, total };
+}
+
+function updateCartUI() {
+  const totalQty = cart.reduce((s, i) => s + i.quantity, 0);
+  document.getElementById('cartCount').textContent = totalQty;
+
+  const { subtotal, total } = getCartTotals();
+  const missing = Math.max(0, storeConfig.free_shipping_min - subtotal);
+  document.getElementById('shippingProgress').innerHTML =
+    missing === 0 && subtotal > 0
+      ? '🎉 Parabéns! Você ganhou <strong>FRETE GRÁTIS</strong> neste pedido!'
+      : `🚚 Falta <strong>${fmtBRL(missing)}</strong> para ganhar <strong>Frete Grátis</strong>!`;
+
+  const container = document.getElementById('cartItems');
+  if (cart.length === 0) {
+    container.innerHTML = `<p style="text-align:center; color:var(--muted); padding:30px 0;">Seu carrinho está vazio.</p>`;
+  } else {
+    container.innerHTML = cart
+      .map(
+        (i) => `
+      <div class="cart-item">
+        <img src="${i.image_url}" alt="${i.title}" />
+        <div style="flex:1;">
+          <div style="font-size:13px; font-weight:700;">${i.title}</div>
+          <div style="font-size:14px; font-weight:800; color:var(--primary);">${fmtBRL(i.price)}</div>
+          <div class="qty-controls">
+            <button onclick="changeQty(${i.product_id}, -1)">-</button>
+            <span>${i.quantity}</span>
+            <button onclick="changeQty(${i.product_id}, 1)">+</button>
+          </div>
+        </div>
+      </div>`
+      )
+      .join('');
+  }
+
+  document.getElementById('cartSubtotal').textContent = fmtBRL(subtotal);
+  document.getElementById('cartTotal').textContent = fmtBRL(total);
+}
+
+function applyCoupon() {
+  const val = document.getElementById('couponInput').value.trim().toUpperCase();
+  const fb = document.getElementById('couponFeedback');
+  if (val === 'BEMVINDO10' || val === 'VIP15') {
+    appliedCoupon = val;
+    fb.textContent = `✅ Cupom ${val} aplicado com sucesso!`;
+    fb.style.color = 'var(--accent-dark)';
+  } else {
+    appliedCoupon = '';
+    fb.textContent = 'Cupom inválido. Tente BEMVINDO10.';
+    fb.style.color = 'var(--danger)';
+  }
+  updateCartUI();
+}
+
+function toggleCart(open) {
+  document.getElementById('cartOverlay').classList.toggle('open', open);
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+function openCheckout() {
+  if (cart.length === 0) return alert('Adicione pelo menos 1 produto ao carrinho.');
+  toggleCart(false);
+  document.getElementById('checkoutForm').style.display = 'block';
+  document.getElementById('orderConfirmation').style.display = 'none';
+  updateCheckoutSummary();
+  const t = getCartTotals();
+  trackPixelEvent('InitiateCheckout', { value: t.total, currency: 'BRL' });
+  document.getElementById('checkoutModal').classList.add('open');
+}
+
+function selectPayMethod(method) {
+  selectedPayMethod = method;
+  document.getElementById('optPix').classList.toggle('active', method === 'pix');
+  document.getElementById('optCard').classList.toggle('active', method === 'cartao');
+  updateCheckoutSummary();
+}
+
+function updateCheckoutSummary() {
+  const t = getCartTotals();
+  document.getElementById('checkoutSummary').innerHTML = `
+    <div style="display:flex; justify-content:space-between;"><span>Subtotal:</span><span>${fmtBRL(t.subtotal)}</span></div>
+    <div style="display:flex; justify-content:space-between; color:var(--accent-dark);"><span>Descontos (${selectedPayMethod === 'pix' ? 'Pix + Cupom' : 'Cupom'}):</span><span>- ${fmtBRL(t.discount)}</span></div>
+    <div style="display:flex; justify-content:space-between;"><span>Frete:</span><span>${t.shipping === 0 ? 'GRÁTIS' : fmtBRL(t.shipping)}</span></div>
+    <div style="display:flex; justify-content:space-between; font-size:17px; font-weight:800; margin-top:6px; border-top:1px solid var(--border); padding-top:6px;">
+      <span>Total a pagar:</span><span>${fmtBRL(t.total)}</span>
+    </div>
+  `;
+}
+
+async function lookupCep() {
+  const cep = document.getElementById('cepInput').value.replace(/\D/g, '');
+  if (cep.length !== 8) return;
+  try {
+    const r = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
+    const d = await r.json();
+    if (!d.erro) {
+      document.getElementById('streetInput').value = d.logradouro || '';
+      document.getElementById('cityInput').value = d.localidade || '';
+      document.getElementById('stateInput').value = d.uf || '';
+    }
+  } catch {}
+}
+
+async function submitOrder(e) {
+  e.preventDefault();
+  const btn = document.getElementById('submitOrderBtn');
+  btn.disabled = true;
+  btn.textContent = 'Processando pedido...';
+
+  const fd = new FormData(e.target);
+  const payload = Object.fromEntries(fd.entries());
+  payload.payment_method = selectedPayMethod;
+  payload.coupon_code = appliedCoupon;
+  payload.items = cart.map((c) => ({ product_id: c.product_id, quantity: c.quantity }));
+
+  try {
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Erro ao finalizar.');
+
+    trackPixelEvent('Purchase', { value: data.total, currency: 'BRL', order_id: data.order_code });
+    cart = [];
+    appliedCoupon = '';
+    saveCart();
+
+    document.getElementById('checkoutForm').style.display = 'none';
+    const box = document.getElementById('orderConfirmation');
+    box.style.display = 'block';
+
+    if (data.payment_method === 'pix' && data.payment_status !== 'pago') {
+      const modeLabel =
+        data.payment_mode === 'mercadopago'
+          ? 'Mercado Pago'
+          : data.payment_mode === 'pix_direto'
+          ? 'Pix Oficial BACEN'
+          : 'Modo Simulação';
+      const waNum = String(data.store_whatsapp || storeConfig.whatsapp || '').replace(/\D/g, '');
+      const waMsg = encodeURIComponent(
+        `Olá! Acabei de fazer o Pix do pedido *${data.order_code}* no valor de *${fmtBRL(data.total)}*. Segue o comprovante:`
+      );
+      box.innerHTML = `
+        <div class="pix-box">
+          <h3>⚡ Pedido ${data.order_code} criado!</h3>
+          <p style="margin:6px 0;">Valor no Pix: <strong>${fmtBRL(data.total)}</strong> (${modeLabel})</p>
+          ${data.pix_recipient ? `<p style="font-size:13px; color:#065f46; margin-bottom:6px;">Favorecido: <strong>${data.pix_recipient}</strong>${data.pix_key_display ? ` • Chave: <code>${data.pix_key_display}</code>` : ''}</p>` : ''}
+          ${data.qr_code_base64 ? `<img src="data:image/png;base64,${data.qr_code_base64}" alt="QR Code Pix" style="width:210px; height:210px; margin:10px auto; display:block; border-radius:12px; border:1px solid #bbf7d0; background:#fff; padding:6px;" />` : ''}
+          <textarea class="pix-code" rows="3" readonly id="pixCopyText">${data.pix_code}</textarea>
+          <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+            <button class="btn btn-primary" onclick="navigator.clipboard.writeText(document.getElementById('pixCopyText').value); alert('Código Pix Copia e Cola copiado!')">📋 Copiar Pix</button>
+            ${waNum ? `<a class="btn btn-accent" target="_blank" href="https://wa.me/${waNum}?text=${waMsg}">📲 Enviar Comprovante no WhatsApp</a>` : ''}
+            <button class="btn btn-outline" onclick="confirmSimulatedPix('${data.order_code}')">✅ Já Paguei (Testar Robô 3)</button>
+          </div>
+        </div>
+      `;
+    } else {
+      box.innerHTML = `
+        <div class="pix-box">
+          <h3>🎉 Pagamento Aprovado! Pedido ${data.order_code}</h3>
+          <p style="margin:8px 0;">O <strong>Robô 3 (Fulfillment)</strong> já enviou seu pedido automaticamente ao fornecedor!</p>
+          <p>📦 Código de Rastreio: <strong>${data.tracking_code || 'Gerando...'}</strong></p>
+          <button class="btn btn-primary" style="margin-top:14px;" onclick="closeModal('checkoutModal')">Continuar Comprando</button>
+        </div>
+      `;
+    }
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Confirmar Pedido Agora';
+  }
+}
+
+async function confirmSimulatedPix(orderCode) {
+  const res = await fetch(`/api/orders/${orderCode}/confirm-pix`, { method: 'POST' });
+  const data = await res.json();
+  document.getElementById('orderConfirmation').innerHTML = `
+    <div class="pix-box">
+      <h3>🎉 Pix Confirmado! Pedido ${orderCode}</h3>
+      <p style="margin:8px 0;">O <strong>Robô 3</strong> processou e despachou seu pedido automaticamente!</p>
+      <p>📦 Rastreio gerado: <strong>${data.tracking_code || 'Processado'}</strong></p>
+      <button class="btn btn-primary" style="margin-top:14px;" onclick="closeModal('checkoutModal')">Voltar para a Loja</button>
+    </div>
+  `;
+}
+
+function openTrackModal() {
+  document.getElementById('trackModal').classList.add('open');
+}
+
+async function searchOrder() {
+  const q = document.getElementById('trackQuery').value.trim();
+  if (!q) return;
+  const res = await fetch(`/api/orders/track/${encodeURIComponent(q)}`);
+  const data = await res.json();
+  const wrap = document.getElementById('trackResults');
+  if (!data.orders || data.orders.length === 0) {
+    wrap.innerHTML = `<p style="color:var(--muted);">Nenhum pedido encontrado para "${q}".</p>`;
+    return;
+  }
+  const labels = {
+    aguardando_pagamento: '⏳ Aguardando Pagamento',
+    pago: '✅ Pago',
+    enviado_fornecedor: '🤖 Enviado ao Fornecedor (Automático)',
+    em_transito: '🚚 Em Trânsito',
+    entregue: '🎉 Entregue',
+  };
+  wrap.innerHTML = data.orders
+    .map(
+      (o) => `
+      <div style="border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; font-weight:700;">
+          <span>Pedido ${o.order_code}</span>
+          <span>${fmtBRL(o.total)}</span>
+        </div>
+        <div style="font-size:13px; color:var(--primary); margin:6px 0; font-weight:600;">${labels[o.fulfillment_status] || o.fulfillment_status}</div>
+        <div style="font-size:12px; color:var(--muted);">Rastreio: <strong>${o.tracking_code || 'Aguardando pagamento'}</strong> • ${o.created_at}</div>
+      </div>`
+    )
+    .join('');
+}
+
+function toggleChat(force) {
+  const box = document.getElementById('chatBox');
+  if (typeof force === 'boolean') box.classList.toggle('open', force);
+  else box.classList.toggle('open');
+}
+
+async function sendChat(e) {
+  e.preventDefault();
+  const input = document.getElementById('chatInput');
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = '';
+  const list = document.getElementById('chatMessages');
+  list.innerHTML += `<div class="msg user">${msg}</div>`;
+  list.scrollTop = list.scrollHeight;
+
+  const res = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: msg }),
+  });
+  const data = await res.json();
+  list.innerHTML += `<div class="msg bot">${data.reply}</div>`;
+  list.scrollTop = list.scrollHeight;
+}
+
+document.getElementById('searchInput').addEventListener('input', renderProducts);
+document.getElementById('sortSelect').addEventListener('change', renderProducts);
+
+loadStore();

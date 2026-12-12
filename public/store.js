@@ -100,7 +100,7 @@ function renderProducts() {
 
   const grid = document.getElementById('productGrid');
   if (list.length === 0) {
-    grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:40px; color:var(--muted);">Nenhum produto encontrado.</div>`;
+    grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:56px 20px; background:#fff; border:1px solid var(--border); border-radius:16px; color:var(--muted);"><h3 style="color:var(--text); margin-bottom:8px;">🛍️ Catálogo em atualização</h3><p>Estamos cadastrando novos produtos reais com fotos originais e garantia. Volte em instantes!</p></div>`;
     return;
   }
 

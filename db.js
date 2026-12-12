@@ -170,76 +170,8 @@ function logAutomation(robot, status, summary, details = '') {
   ).run(robot, status, summary, typeof details === 'string' ? details : JSON.stringify(details));
 }
 
-// Garante que o catálogo diverso de 36 best-sellers em 9 categorias esteja carregado
-const catalogSeed = require('./data/catalog_seed');
-const existingSlugs = new Set(
-  db.prepare('SELECT slug FROM products').all().map((r) => r.slug)
-);
-const defaultMargin = Number(getSettings().default_margin || 2.9);
-
-function calcRetailPrice(cost) {
-  const raw = Math.max(39, Math.ceil((cost * defaultMargin) / 5) * 5) - 0.10;
-  return Number(raw.toFixed(2));
-}
-
-const insertSeedProd = db.prepare(`
-  INSERT OR IGNORE INTO products (
-    slug, title, category, short_description, description_html, image_url,
-    cost_price, price, compare_at_price, supplier_name, supplier_url,
-    badge, rating, reviews_count, active, source
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'catalogo_v2')
-`);
-
-let newlySeeded = 0;
-for (const p of catalogSeed) {
-  if (existingSlugs.has(p.slug)) continue;
-  const price = calcRetailPrice(p.cost_price);
-  const compareAt = Number((Math.ceil((price * 1.45) / 5) * 5 - 0.10).toFixed(2));
-  const rating = Number((4.7 + (newlySeeded % 3) * 0.1).toFixed(1));
-  const reviews = 64 + ((newlySeeded * 29) % 210);
-  insertSeedProd.run(
-    p.slug, p.title, p.category, p.short_description, p.description_html, p.image_url,
-    p.cost_price, price, compareAt, p.supplier_name || 'CJ Dropshipping', 'https://cjdropshipping.com',
-    p.badge || 'Tendência', rating, reviews
-  );
-  newlySeeded++;
-}
-
-const studioImagesBySlug = {
-  'bebedouro-fonte-automatica-silenciosa-pets': '/images/bebedouro-fonte-pet.jpg',
-  'escova-removedora-pelos-pet-vapor-autolimpante': '/images/escova-vapor-pet.jpg',
-  'escova-removedora-pelos-pet-autolimpante': '/images/escova-vapor-pet.jpg',
-  'bolinha-interativa-eletrica-gatos-caes': '/images/bolinha-eletrica-pet.jpg',
-  'camera-lampada-wifi-360-full-hd': '/images/camera-lampada-wifi.jpg',
-  'mini-projetor-portatil-smart-4k-wifi': '/images/mini-projetor-4k.jpg',
-  'mini-impressora-termica-portatil-bluetooth': '/images/mini-impressora-termica.jpg',
-  'escova-alisadora-modeladora-5em1-profissional': '/images/escova-modeladora-5em1.jpg',
-  'umidificador-vulcao-efeito-chama-aromaterapia': '/images/umidificador-vulcao.jpg',
-};
-
-const updateStudioImg = db.prepare('UPDATE products SET image_url = ? WHERE slug = ? OR slug LIKE ?');
-for (const [slugKey, imgPath] of Object.entries(studioImagesBySlug)) {
-  updateStudioImg.run(imgPath, slugKey, `${slugKey}%`);
-}
-
-// Também garante por palavras-chave no título para produtos gerados pelo Robô 1
-db.prepare("UPDATE products SET image_url = '/images/bebedouro-fonte-pet.jpg' WHERE LOWER(title) LIKE '%bebedouro%'").run();
-db.prepare("UPDATE products SET image_url = '/images/escova-vapor-pet.jpg' WHERE LOWER(title) LIKE '%escova%pet%'").run();
-db.prepare("UPDATE products SET image_url = '/images/bolinha-eletrica-pet.jpg' WHERE LOWER(title) LIKE '%bolinha%'").run();
-db.prepare("UPDATE products SET image_url = '/images/camera-lampada-wifi.jpg' WHERE LOWER(title) LIKE '%lâmpada%' OR LOWER(title) LIKE '%lampada%'").run();
-db.prepare("UPDATE products SET image_url = '/images/mini-projetor-4k.jpg' WHERE LOWER(title) LIKE '%projetor smart%'").run();
-db.prepare("UPDATE products SET image_url = '/images/mini-impressora-termica.jpg' WHERE LOWER(title) LIKE '%impressora%'").run();
-db.prepare("UPDATE products SET image_url = '/images/escova-modeladora-5em1.jpg' WHERE LOWER(title) LIKE '%5 em 1%'").run();
-db.prepare("UPDATE products SET image_url = '/images/umidificador-vulcao.jpg' WHERE LOWER(title) LIKE '%vulcão%' OR LOWER(title) LIKE '%vulcao%'").run();
-db.prepare("UPDATE products SET image_url = '/images/mini-aspirador-carro.jpg' WHERE LOWER(title) LIKE '%mini aspirador%'").run();
-db.prepare("UPDATE products SET image_url = '/images/mini-processador-usb.jpg' WHERE LOWER(title) LIKE '%processador%'").run();
-db.prepare("UPDATE products SET image_url = '/images/compressor-ar-portatil.jpg' WHERE LOWER(title) LIKE '%compressor%'").run();
-db.prepare("UPDATE products SET image_url = '/images/robo-aspirador-slim.jpg' WHERE LOWER(title) LIKE '%robô aspirador%' OR LOWER(title) LIKE '%robo aspirador%'").run();
-db.prepare("UPDATE products SET image_url = '/images/pistola-massageadora.jpg' WHERE LOWER(title) LIKE '%pistola%'").run();
-
-if (newlySeeded > 0) {
-  logAutomation('Sistema', 'sucesso', `Catálogo expandido com +${newlySeeded} produtos best-sellers em 9 categorias.`);
-}
+// Não insere mais produtos demonstrativos automaticamente.
+// A loja exibe apenas produtos 100% reais importados da CJ Dropshipping ou cadastrados no Admin.
 
 module.exports = {
   db,

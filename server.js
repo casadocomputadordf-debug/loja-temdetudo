@@ -18,6 +18,9 @@ const {
   rebuildFullCatalogFromCj,
   runCheapViralCjAgent,
   runTrendingWinnersCjAgent,
+  startMassCatalogExpansion,
+  stopMassCatalogExpansion,
+  getMassJobStatus,
 } = require('./services/cj_supplier');
 
 const app = express();
@@ -339,8 +342,24 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
     campaigns,
     logs,
     suppliers,
+    mass_job: getMassJobStatus(),
     settings,
   });
+});
+
+app.post('/api/admin/robots/mass-import', requireAdmin, async (req, res) => {
+  try {
+    const target = Math.min(600, Math.max(20, Number(req.body?.target || 500)));
+    const result = await startMassCatalogExpansion(target);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/robots/mass-import/stop', requireAdmin, (req, res) => {
+  stopMassCatalogExpansion();
+  res.json({ ok: true, status: getMassJobStatus() });
 });
 
 // ---------- FORNECEDORES NACIONAIS & IMPORTADOR CSV ----------
@@ -742,12 +761,12 @@ app.listen(PORT, () => {
   console.log(`\n🚀 Loja TemDeTudo rodando em http://localhost:${PORT}`);
   console.log(`⚙️  Painel Admin & Robôs em http://localhost:${PORT}/admin (senha: ${ADMIN_PASSWORD})\n`);
 
-  // Auto-preenchimento 100% autônomo na inicialização: se a loja subir vazia e tiver CJ_API_KEY, os agentes já caçam produtos reais sozinhos!
+  // Auto-preenchimento 100% autônomo na inicialização: se a loja subir com poucos produtos e tiver CJ_API_KEY, o Agente Turbo já escala automaticamente rumo a 500 produtos reais!
   const s = getSettings();
   const count = db.prepare('SELECT COUNT(*) as c FROM products WHERE active = 1').get().c;
-  if (count === 0 && (s.cj_api_key || process.env.CJ_API_KEY)) {
-    logAutomation('Sistema Autônomo', 'sucesso', 'Loja iniciada com CJ conectada — disparando Agentes 6, 7 e 8 automaticamente...');
-    runDailyAutomationCycle().catch((err) =>
+  if (count < 50 && (s.cj_api_key || process.env.CJ_API_KEY)) {
+    logAutomation('Sistema Autônomo', 'sucesso', 'Loja iniciada com CJ conectada — disparando Agente Turbo em segundo plano rumo a 500 produtos reais...');
+    startMassCatalogExpansion(500).catch((err) =>
       logAutomation('Sistema Autônomo', 'aviso', `Falha no auto-preenchimento inicial: ${err.message}`)
     );
   }

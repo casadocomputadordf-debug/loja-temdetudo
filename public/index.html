@@ -67,15 +67,27 @@
     <section id="catalogo">
       <div class="toolbar">
         <div class="categories" id="categoryPills"></div>
-        <select class="sort-select" id="sortSelect">
-          <option value="newest">Mais recentes</option>
-          <option value="price_asc">Menor preço</option>
-          <option value="price_desc">Maior preço</option>
-          <option value="rating">Melhor avaliados</option>
-        </select>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <select class="sort-select" id="priceRangeSelect">
+            <option value="all">💰 Todos os preços</option>
+            <option value="under50">🔥 Até R$ 50 (Achadinhos)</option>
+            <option value="50to150">⚡ R$ 50 a R$ 150</option>
+            <option value="over150">💎 Acima de R$ 150</option>
+          </select>
+          <select class="sort-select" id="sortSelect">
+            <option value="newest">Mais recentes</option>
+            <option value="price_asc">Menor preço</option>
+            <option value="price_desc">Maior preço</option>
+            <option value="rating">Melhor avaliados</option>
+          </select>
+        </div>
       </div>
 
+      <div id="catalogCounter" style="font-size:13px; color:var(--muted); margin-bottom:14px; font-weight:600;"></div>
       <div class="grid" id="productGrid"></div>
+      <div id="loadMoreWrap" style="text-align:center; margin-top:28px; display:none;">
+        <button class="btn btn-primary" style="padding:12px 28px; font-size:15px;" onclick="loadMoreProducts()">Carregar Mais Produtos ↓</button>
+      </div>
     </section>
   </main>
 

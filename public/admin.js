@@ -63,6 +63,14 @@ async function refreshAll() {
     document.getElementById('navProdCount').textContent = data.products.length;
     document.getElementById('navSupCount').textContent = (data.suppliers || []).length;
     document.getElementById('navOrderCount').textContent = data.orders.length;
+
+    const mj = data.mass_job || {};
+    const mjEl = document.getElementById('massJobStatusText');
+    if (mjEl) {
+      mjEl.innerHTML = mj.running
+        ? `🟢 <strong>RODANDO AGORA:</strong> ${mj.currentTotal} / ${mj.target} produtos • Lendo: <em>${mj.currentCategory}</em> (+${mj.added} nesta sessão)`
+        : `Importa continuamente produtos reais baratos, médios e premium em 10+ categorias (4+ fotos, português). Atual: <strong>${data.stats.active_products} produtos</strong>.`;
+    }
     document.getElementById('navCampCount').textContent = data.campaigns.length;
 
     // Meta 100 vendas/dia & projeção de lucro
@@ -254,6 +262,21 @@ async function uploadSupplierCsv() {
   } catch (err) {
     alert(err.message);
   }
+}
+
+async function startMassImport(target = 500) {
+  try {
+    await api('/api/admin/robots/mass-import', { method: 'POST', body: JSON.stringify({ target }) });
+    alert(`🚀 Agente Turbo iniciado em segundo plano! Ele vai escalar seu catálogo automaticamente rumo a ${target} produtos reais. Você pode continuar usando o site normalmente e atualizar a tela para ver crescer.`);
+    refreshAll();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function stopMassImport() {
+  await api('/api/admin/robots/mass-import/stop', { method: 'POST', body: '{}' });
+  refreshAll();
 }
 
 async function runRobot(endpoint, btnId) {

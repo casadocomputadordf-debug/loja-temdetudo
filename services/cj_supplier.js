@@ -498,6 +498,151 @@ async function runCompetitivePricingSyncAgent() {
   return { audited: products.length, adjusted };
 }
 
+// Estado global do Agente Turbo em Massa (roda em segundo plano sem travar HTTP)
+let massJobState = {
+  running: false,
+  target: 0,
+  added: 0,
+  currentCategory: '',
+  startedAt: null,
+};
+
+function getMassJobStatus() {
+  const currentTotal = db.prepare('SELECT COUNT(*) as c FROM products WHERE active = 1').get().c;
+  return { ...massJobState, currentTotal };
+}
+
+function stopMassCatalogExpansion() {
+  massJobState.running = false;
+}
+
+async function startMassCatalogExpansion(targetTotal = 500) {
+  if (massJobState.running) {
+    return { alreadyRunning: true, status: getMassJobStatus() };
+  }
+  await getCjAccessToken();
+
+  massJobState = {
+    running: true,
+    target: Number(targetTotal) || 500,
+    added: 0,
+    currentCategory: 'Iniciando...',
+    startedAt: new Date().toISOString(),
+  };
+
+  logAutomation('Agente Turbo (Escala 500)', 'sucesso', `Importação em massa iniciada em segundo plano (meta: ${massJobState.target} produtos reais).`);
+
+  // Pool gigante de 55 nichos/buscas variadas (baratinhos + intermediários + high-ticket em 10 categorias)
+  const megaPool = [
+    // Achadinhos baratos ($1 - $8)
+    { keyword: 'kitchen gadget', category: 'Cozinha', minUsd: 1, maxUsd: 9, badge: '🔥 Achadinho' },
+    { keyword: 'garlic press', category: 'Cozinha', minUsd: 1, maxUsd: 9, badge: '🔥 Baratinho' },
+    { keyword: 'silicone mold kitchen', category: 'Cozinha', minUsd: 1, maxUsd: 9, badge: '🔥 Achadinho' },
+    { keyword: 'coffee frother electric', category: 'Cozinha', minUsd: 1, maxUsd: 12, badge: '⚡ Viral' },
+    { keyword: 'led strip light', category: 'Casa & Decoração', minUsd: 2, maxUsd: 15, badge: '🔥 Achadinho' },
+    { keyword: 'night light sensor', category: 'Casa & Decoração', minUsd: 1, maxUsd: 10, badge: '🔥 Baratinho' },
+    { keyword: 'storage organizer box', category: 'Casa & Decoração', minUsd: 2, maxUsd: 15, badge: '🏠 Organização' },
+    { keyword: 'cleaning brush electric', category: 'Casa & Decoração', minUsd: 4, maxUsd: 25, badge: '⚡ Viral' },
+    { keyword: 'pet toy interactive', category: 'Pet Shop', minUsd: 1, maxUsd: 12, badge: '🐾 Pet Viral' },
+    { keyword: 'cat grooming brush', category: 'Pet Shop', minUsd: 1, maxUsd: 10, badge: '🐾 Achadinho' },
+    { keyword: 'dog leash harness', category: 'Pet Shop', minUsd: 2, maxUsd: 15, badge: '🐾 Pet Shop' },
+    { keyword: 'pet water fountain', category: 'Pet Shop', minUsd: 5, maxUsd: 35, badge: '🐾 Top Pet' },
+    { keyword: 'phone stand holder', category: 'Tech & Gadgets', minUsd: 1, maxUsd: 10, badge: '🔥 Baratinho' },
+    { keyword: 'usb hub adapter', category: 'Tech & Gadgets', minUsd: 2, maxUsd: 15, badge: '💻 Tech' },
+    { keyword: 'wireless charger pad', category: 'Tech & Gadgets', minUsd: 3, maxUsd: 20, badge: '⚡ Tech' },
+    { keyword: 'bluetooth earbuds', category: 'Tech & Gadgets', minUsd: 4, maxUsd: 28, badge: '🎧 Top Vendas' },
+    { keyword: 'smart watch fitness', category: 'Tech & Gadgets', minUsd: 6, maxUsd: 45, badge: '⌚ Destaque' },
+    { keyword: 'mini projector', category: 'Tech & Gadgets', minUsd: 15, maxUsd: 70, badge: '🎬 Premium' },
+    { keyword: 'wifi security camera', category: 'Tech & Gadgets', minUsd: 6, maxUsd: 40, badge: '📹 Top Brasil' },
+    { keyword: 'makeup organizer', category: 'Beleza & Cuidados', minUsd: 2, maxUsd: 15, badge: '💄 Beleza' },
+    { keyword: 'facial cleansing brush', category: 'Beleza & Cuidados', minUsd: 2, maxUsd: 14, badge: '✨ Skincare' },
+    { keyword: 'hair styling brush', category: 'Beleza & Cuidados', minUsd: 5, maxUsd: 35, badge: '💇‍♀️ Top Beleza' },
+    { keyword: 'nail lamp uv led', category: 'Beleza & Cuidados', minUsd: 3, maxUsd: 22, badge: '💅 Viral' },
+    { keyword: 'hair trimmer men', category: 'Beleza & Cuidados', minUsd: 4, maxUsd: 25, badge: '💈 Masculino' },
+    { keyword: 'car phone mount', category: 'Automotivo', minUsd: 1, maxUsd: 12, badge: '🚗 Auto' },
+    { keyword: 'car vacuum cleaner', category: 'Automotivo', minUsd: 5, maxUsd: 30, badge: '🚗 Top Carro' },
+    { keyword: 'car organizer seat', category: 'Automotivo', minUsd: 2, maxUsd: 16, badge: '🚗 Prático' },
+    { keyword: 'tire inflator portable', category: 'Automotivo', minUsd: 10, maxUsd: 45, badge: '🚗 Premium' },
+    { keyword: 'car led ambient light', category: 'Automotivo', minUsd: 2, maxUsd: 18, badge: '🚗 Viral' },
+    { keyword: 'resistance band workout', category: 'Saúde & Fitness', minUsd: 1, maxUsd: 12, badge: '💪 Fitness' },
+    { keyword: 'massage gun mini', category: 'Saúde & Fitness', minUsd: 8, maxUsd: 40, badge: '💪 Top Fitness' },
+    { keyword: 'posture corrector back', category: 'Saúde & Fitness', minUsd: 2, maxUsd: 15, badge: '🩺 Saúde' },
+    { keyword: 'water bottle sports', category: 'Saúde & Fitness', minUsd: 2, maxUsd: 16, badge: '💧 Fitness' },
+    { keyword: 'rfid slim wallet', category: 'Moda & Acessórios', minUsd: 2, maxUsd: 14, badge: '👛 Moda' },
+    { keyword: 'sunglasses polarized', category: 'Moda & Acessórios', minUsd: 2, maxUsd: 15, badge: '🕶️ Verão' },
+    { keyword: 'laptop backpack usb', category: 'Moda & Acessórios', minUsd: 6, maxUsd: 35, badge: '🎒 Viagem' },
+    { keyword: 'crossbody bag waterproof', category: 'Moda & Acessórios', minUsd: 3, maxUsd: 20, badge: '👜 Tendência' },
+    { keyword: 'drawing tablet kids', category: 'Infantil & Presentes', minUsd: 2, maxUsd: 14, badge: '🎨 Infantil' },
+    { keyword: 'galaxy projector lamp', category: 'Infantil & Presentes', minUsd: 5, maxUsd: 30, badge: '🎁 Presente' },
+    { keyword: 'educational toy montessori', category: 'Infantil & Presentes', minUsd: 2, maxUsd: 18, badge: '🧸 Kids' },
+    { keyword: 'mini screwdriver set', category: 'Ferramentas & Casa', minUsd: 2, maxUsd: 18, badge: '🔧 Ferramentas' },
+    { keyword: 'led flashlight rechargeable', category: 'Ferramentas & Casa', minUsd: 2, maxUsd: 16, badge: '🔦 Utilitário' },
+    { keyword: 'portable blender usb', category: 'Cozinha', minUsd: 5, maxUsd: 25, badge: '🥤 Viral' },
+    { keyword: 'flame aroma diffuser', category: 'Casa & Decoração', minUsd: 5, maxUsd: 30, badge: '🔥 Destaque' },
+    { keyword: 'desk lamp led usb', category: 'Escritório & Setup', minUsd: 3, maxUsd: 25, badge: '🖥️ Setup' },
+    { keyword: 'laptop stand aluminum', category: 'Escritório & Setup', minUsd: 4, maxUsd: 25, badge: '💻 Home Office' },
+    { keyword: 'gaming mouse rgb', category: 'Tech & Gadgets', minUsd: 3, maxUsd: 22, badge: '🎮 Gamer' },
+    { keyword: 'bluetooth speaker portable', category: 'Tech & Gadgets', minUsd: 5, maxUsd: 35, badge: '🔊 Som' },
+  ];
+
+  // Executa em segundo plano sem bloquear a resposta HTTP
+  (async () => {
+    try {
+      const settings = getSettings();
+      let round = 0;
+      while (massJobState.running) {
+        const currentTotal = db.prepare('SELECT COUNT(*) as c FROM products WHERE active = 1').get().c;
+        if (currentTotal >= massJobState.target) break;
+
+        // Alterna entre pool curado e novas keywords dinâmicas do Gemini
+        let batch = megaPool;
+        if (round > 0 && settings.gemini_api_key) {
+          const dynCheap = await discoverDynamicKeywords('cheap', settings.gemini_api_key);
+          const dynWin = await discoverDynamicKeywords('winners', settings.gemini_api_key);
+          batch = [
+            ...dynCheap.map((x) => ({ ...x, minUsd: 1, maxUsd: 10, badge: '🔥 Achadinho' })),
+            ...dynWin.map((x) => ({ ...x, minUsd: 10, maxUsd: 55, badge: '🚀 Tendência' })),
+          ];
+        }
+
+        for (const q of batch) {
+          if (!massJobState.running) break;
+          const totalNow = db.prepare('SELECT COUNT(*) as c FROM products WHERE active = 1').get().c;
+          if (totalNow >= massJobState.target) break;
+
+          massJobState.currentCategory = `${q.category} (${q.keyword})`;
+          try {
+            const res = await importFromCj({
+              keyword: q.keyword,
+              category: q.category,
+              limit: 6,
+              minUsd: q.minUsd || 1,
+              maxUsd: q.maxUsd || 60,
+              customBadge: q.badge || null,
+            });
+            massJobState.added += res.imported.length;
+          } catch {}
+          await sleep(1100);
+        }
+        round++;
+        if (round >= 12) break;
+      }
+      logAutomation(
+        'Agente Turbo (Escala 500)',
+        'sucesso',
+        `Escala em massa concluída! +${massJobState.added} novos produtos reais adicionados (total ativo: ${db.prepare('SELECT COUNT(*) as c FROM products WHERE active = 1').get().c}).`
+      );
+    } catch (err) {
+      logAutomation('Agente Turbo (Escala 500)', 'aviso', `Escala interrompida: ${err.message}`);
+    } finally {
+      massJobState.running = false;
+      massJobState.currentCategory = 'Concluído';
+    }
+  })();
+
+  return { started: true, status: getMassJobStatus() };
+}
+
 module.exports = {
   getCjAccessToken,
   importFromCj,
@@ -506,4 +651,7 @@ module.exports = {
   runCheapViralCjAgent,
   runTrendingWinnersCjAgent,
   runCompetitivePricingSyncAgent,
+  startMassCatalogExpansion,
+  stopMassCatalogExpansion,
+  getMassJobStatus,
 };

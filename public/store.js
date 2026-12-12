@@ -1,6 +1,7 @@
 let storeConfig = { name: 'TemDeTudo', free_shipping_min: 149.9, pix_discount_percent: 5 };
 let allProducts = [];
 let activeCategory = 'Todos';
+let visibleLimit = 24;
 let cart = JSON.parse(localStorage.getItem('tdt_cart') || '[]');
 let appliedCoupon = '';
 let selectedPayMethod = 'pix';
@@ -76,13 +77,20 @@ function renderCategories(categories) {
 
 function setCategory(cat) {
   activeCategory = cat;
+  visibleLimit = 24;
   renderCategories([...new Set(allProducts.map((p) => p.category))]);
+  renderProducts();
+}
+
+function loadMoreProducts() {
+  visibleLimit += 24;
   renderProducts();
 }
 
 function renderProducts() {
   const q = document.getElementById('searchInput').value.trim().toLowerCase();
   const sort = document.getElementById('sortSelect').value;
+  const priceRange = document.getElementById('priceRangeSelect')?.value || 'all';
 
   let list = allProducts.filter((p) => {
     const matchCat = activeCategory === 'Todos' || p.category === activeCategory;
@@ -91,12 +99,27 @@ function renderProducts() {
       p.title.toLowerCase().includes(q) ||
       p.short_description.toLowerCase().includes(q) ||
       p.category.toLowerCase().includes(q);
-    return matchCat && matchQ;
+    const matchPrice =
+      priceRange === 'all' ||
+      (priceRange === 'under50' && p.price <= 50) ||
+      (priceRange === '50to150' && p.price > 50 && p.price <= 150) ||
+      (priceRange === 'over150' && p.price > 150);
+    return matchCat && matchQ && matchPrice;
   });
 
   if (sort === 'price_asc') list.sort((a, b) => a.price - b.price);
   if (sort === 'price_desc') list.sort((a, b) => b.price - a.price);
   if (sort === 'rating') list.sort((a, b) => b.rating - a.rating);
+
+  const counterEl = document.getElementById('catalogCounter');
+  if (counterEl) {
+    counterEl.textContent = list.length > 0 ? `Mostrando ${Math.min(visibleLimit, list.length)} de ${list.length} produtos disponíveis` : '';
+  }
+
+  const loadMoreWrap = document.getElementById('loadMoreWrap');
+  if (loadMoreWrap) {
+    loadMoreWrap.style.display = list.length > visibleLimit ? 'block' : 'none';
+  }
 
   const grid = document.getElementById('productGrid');
   if (list.length === 0) {
@@ -104,7 +127,7 @@ function renderProducts() {
     return;
   }
 
-  grid.innerHTML = list
+  grid.innerHTML = list.slice(0, visibleLimit)
     .map((p) => {
       const discount = Math.max(5, Math.round((1 - p.price / p.compare_at_price) * 100));
       const pixPrice = p.price * (1 - storeConfig.pix_discount_percent / 100);
@@ -515,7 +538,8 @@ async function sendChat(e) {
   list.scrollTop = list.scrollHeight;
 }
 
-document.getElementById('searchInput').addEventListener('input', renderProducts);
+document.getElementById('searchInput').addEventListener('input', () => { visibleLimit = 24; renderProducts(); });
 document.getElementById('sortSelect').addEventListener('change', renderProducts);
+document.getElementById('priceRangeSelect')?.addEventListener('change', () => { visibleLimit = 24; renderProducts(); });
 
 loadStore();

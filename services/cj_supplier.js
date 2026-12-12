@@ -72,10 +72,10 @@ async function importFromCj({ keyword = 'pet water fountain', category = 'Pet Sh
   const insertProd = db.prepare(`
     INSERT OR IGNORE INTO products (
       slug, title, category, short_description, description_html, image_url,
-      gallery_json, specs_json, whats_in_box,
+      gallery_json, specs_json, whats_in_box, cj_vid,
       cost_price, price, compare_at_price, supplier_name, supplier_url,
       badge, rating, reviews_count, active, source
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'cj_real')
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'cj_real')
   `);
 
   for (const item of rawList) {
@@ -128,6 +128,8 @@ async function importFromCj({ keyword = 'pet water fountain', category = 'Pet Sh
     const shortDesc = `${title} — Produto 100% real com ${images.length} fotos de vários ângulos, envio rastreado para todo o Brasil e garantia de 90 dias.`;
     const descHtml = `<p><strong>${title}</strong></p><p>Confira todas as <strong>${images.length} fotos reais</strong> acima para ver detalhes, acabamento e ângulos exatos do produto que será enviado para o seu endereço.</p><ul><li>Código/SKU verificado: ${d.productSku || pid}</li><li>Peso aproximado: ${d.productWeight ? `${d.productWeight} g` : 'Padrão de fábrica'}</li><li>Material: ${d.materialNameEn || 'Alta durabilidade'}</li><li>Envio com código de rastreio e garantia de 90 dias</li></ul>`;
 
+    const cjVid = d.variants?.[0]?.vid || '';
+
     insertProd.run(
       slug,
       title,
@@ -138,6 +140,7 @@ async function importFromCj({ keyword = 'pet water fountain', category = 'Pet Sh
       JSON.stringify(images),
       JSON.stringify(specs),
       '1x Produto conforme especificado nas fotos reais\n1x Embalagem de proteção para transporte internacional/nacional',
+      cjVid,
       costBrl,
       salePrice,
       compareAt,
@@ -230,8 +233,73 @@ async function rebuildFullCatalogFromCj() {
   return { totalImported, summary };
 }
 
+// Compra e paga automaticamente o pedido na CJ Dropshipping usando o saldo da CJ Wallet (24/7)
+async function createAndPayCjOrder(order, items) {
+  const token = await getCjAccessToken();
+  const cjProducts = items
+    .filter((i) => i.cj_vid)
+    .map((i) => ({ vid: i.cj_vid, quantity: Number(i.quantity) || 1 }));
+
+  if (cjProducts.length === 0) {
+    return { paid: false, reason: 'Itens do pedido não possuem SKU/VID da CJ Dropshipping.' };
+  }
+
+  const createBody = {
+    orderNumber: order.order_code,
+    shippingZip: String(order.address_cep || '01001000').replace(/\D/g, ''),
+    shippingCountryCode: 'BR',
+    shippingCountry: 'Brazil',
+    shippingProvince: order.address_state || 'SP',
+    shippingCity: order.address_city || 'Sao Paulo',
+    shippingAddress: `${order.address_street || ''}, ${order.address_number || ''}`.trim(),
+    shippingCustomerName: order.customer_name,
+    shippingPhone: String(order.customer_phone || '').replace(/\D/g, ''),
+    taxId: String(order.customer_cpf || '').replace(/\D/g, ''),
+    logisticName: 'CJPacket Ordinary',
+    fromCountryCode: 'CN',
+    payType: 3,
+    products: cjProducts,
+  };
+
+  const createResp = await fetch(`${CJ_BASE}/shopping/order/createOrderV2`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CJ-Access-Token': token },
+    body: JSON.stringify(createBody),
+  });
+  const createData = await createResp.json();
+  const cjOrderId = createData?.data?.orderId || createData?.data;
+
+  if (!createResp.ok || !cjOrderId) {
+    throw new Error(createData?.message || 'Falha ao criar pedido automático na CJ.');
+  }
+
+  const payResp = await fetch(`${CJ_BASE}/shopping/pay/payBalance`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'CJ-Access-Token': token },
+    body: JSON.stringify({ orderId: String(cjOrderId) }),
+  });
+  const payData = await payResp.json();
+
+  if (!payResp.ok || !payData?.result) {
+    logAutomation(
+      'Pagamento Auto CJ',
+      'aviso',
+      `Pedido ${order.order_code} criado na CJ (${cjOrderId}), mas débito automático na CJ Wallet falhou: ${payData?.message || 'verifique saldo da CJ Wallet'}.`
+    );
+    return { paid: false, cjOrderId, reason: payData?.message || 'Sem saldo na CJ Wallet' };
+  }
+
+  logAutomation(
+    'Pagamento Auto CJ',
+    'sucesso',
+    `Pedido ${order.order_code} COMPRADO E PAGO automaticamente na CJ Dropshipping (ID ${cjOrderId}) via CJ Wallet!`
+  );
+  return { paid: true, cjOrderId };
+}
+
 module.exports = {
   getCjAccessToken,
   importFromCj,
   rebuildFullCatalogFromCj,
+  createAndPayCjOrder,
 };

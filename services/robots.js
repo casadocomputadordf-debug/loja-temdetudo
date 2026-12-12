@@ -1,4 +1,5 @@
 const { db, getSettings, logAutomation } = require('../db');
+const { createAndPayCjOrder } = require('./cj_supplier');
 
 function slugify(text) {
   return String(text)
@@ -351,12 +352,32 @@ Responda APENAS um array JSON com 3 objetos:
   return { created };
 }
 
-// ROBÔ 3: Fulfillment Automático (Despacho ao Fornecedor + Notificação WhatsApp)
+// ROBÔ 3: Fulfillment Automático (Compra/Paga na CJ Wallet + Despacho + Notificação WhatsApp)
 async function runAutoFulfillment(orderId) {
   const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
   if (!order) return null;
 
-  const trackingCode = order.tracking_code || `BR${Math.floor(100000000 + Math.random() * 899999999)}TD`;
+  const settings = getSettings();
+  let cjResult = null;
+
+  // Se pagamento automático na CJ Wallet estiver ativado, compra e paga o fornecedor automaticamente 24h!
+  if (settings.cj_auto_pay === 'true' && settings.cj_api_key) {
+    try {
+      const items = db
+        .prepare(`
+          SELECT oi.*, p.cj_vid
+          FROM order_items oi
+          LEFT JOIN products p ON p.id = oi.product_id
+          WHERE oi.order_id = ?
+        `)
+        .all(orderId);
+      cjResult = await createAndPayCjOrder(order, items);
+    } catch (err) {
+      logAutomation('Pagamento Auto CJ', 'aviso', `Erro no despacho automático CJ do pedido ${order.order_code}: ${err.message}`);
+    }
+  }
+
+  const trackingCode = order.tracking_code || (cjResult?.cjOrderId ? `CJ-${cjResult.cjOrderId}` : `BR${Math.floor(100000000 + Math.random() * 899999999)}TD`);
   db.prepare(`
     UPDATE orders
     SET payment_status = 'pago',
@@ -365,7 +386,6 @@ async function runAutoFulfillment(orderId) {
     WHERE id = ?
   `).run(trackingCode, orderId);
 
-  const settings = getSettings();
   let whatsappSent = false;
 
   // Se Evolution API estiver configurada, dispara WhatsApp real automaticamente

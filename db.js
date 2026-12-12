@@ -110,6 +110,9 @@ if (!prodCols.includes('specs_json')) {
 if (!prodCols.includes('whats_in_box')) {
   db.exec("ALTER TABLE products ADD COLUMN whats_in_box TEXT DEFAULT ''");
 }
+if (!prodCols.includes('cj_vid')) {
+  db.exec("ALTER TABLE products ADD COLUMN cj_vid TEXT DEFAULT ''");
+}
 
 // Default settings
 const defaultSettings = {
@@ -136,6 +139,7 @@ const defaultSettings = {
   cj_api_key: process.env.CJ_API_KEY || '',
   cj_access_token: '',
   cj_token_expiry: '',
+  cj_auto_pay: 'false',
   usd_brl_rate: '5.80',
 };
 

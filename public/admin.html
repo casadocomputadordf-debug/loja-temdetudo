@@ -272,6 +272,10 @@
                 <select name="cron_enabled"><option value="true">Ativado</option><option value="false">Pausado</option></select>
               </div>
               <div class="form-group full"><label>CJ Dropshipping API Key (Gratuita — importa produtos REAIS com 4-8 fotos, SKU e link de compra)</label><input name="cj_api_key" placeholder="CJUserNum@api@..." /></div>
+              <div class="form-group">
+                <label>Pagar Fornecedor Automaticamente 24h (CJ Wallet)?</label>
+                <select name="cj_auto_pay"><option value="false">Não (eu clico para pagar)</option><option value="true">Sim (debita da CJ Wallet automaticamente ao vender)</option></select>
+              </div>
               <div class="form-group"><label>Cotação Dólar -> Real (para cálculo automático CJ)</label><input name="usd_brl_rate" type="number" step="0.05" placeholder="5.80" /></div>
               <div class="form-group full"><label>Chave API Gemini (Opcional — gera produtos/campanhas ilimitados com IA)</label><input name="gemini_api_key" placeholder="Cole sua GEMINI_API_KEY aqui" /></div>
               <div class="form-group full"><label>Mercado Pago Access Token (Opcional — ativa Pix real na sua conta)</label><input name="mp_access_token" placeholder="APP_USR-..." /></div>

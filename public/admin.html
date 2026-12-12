@@ -99,19 +99,29 @@
 
         <div class="robot-grid">
           <div class="robot-card">
-            <h3>🤖 Robô 1 — Caçador de Tendências</h3>
+            <h3>🤖 Agente 1 — Caçador & Catalogador</h3>
             <p style="font-size:13px; color:var(--muted);">Descobre novos produtos virais, calcula margem de lucro e publica automaticamente na loja.</p>
-            <button class="btn btn-primary" id="btnRobo1" onclick="runRobot('trend-hunter', 'btnRobo1')">⚡ Caçar +2 Produtos Agora</button>
+            <button class="btn btn-primary" id="btnRobo1" onclick="runRobot('trend-hunter', 'btnRobo1')">⚡ Caçar +3 Produtos Agora</button>
           </div>
           <div class="robot-card">
-            <h3>📣 Robô 2 — Criador de Campanhas</h3>
-            <p style="font-size:13px; color:var(--muted);">Gera roteiros de Reels/TikTok, anúncios Meta Ads e mensagens de WhatsApp para os produtos.</p>
+            <h3>📣 Agente 2 — Criador de Campanhas</h3>
+            <p style="font-size:13px; color:var(--muted);">Gera roteiros de Reels/TikTok, anúncios Meta Ads e mensagens de WhatsApp prontos para escalar.</p>
             <button class="btn btn-primary" id="btnRobo2" onclick="runRobot('campaigns', 'btnRobo2')">🎬 Gerar Campanhas Agora</button>
           </div>
           <div class="robot-card">
-            <h3>🚀 Ciclo Automático Completo</h3>
-            <p style="font-size:13px; color:var(--muted);">Executa Robô 1 + Robô 2 de uma vez (o mesmo ciclo que roda automaticamente todo dia).</p>
-            <button class="btn btn-accent" id="btnCycle" onclick="runRobot('daily-cycle', 'btnCycle')">🔥 Rodar Ciclo Completo</button>
+            <h3>💰 Agente 4 — Preços & Ofertas Relâmpago</h3>
+            <p style="font-size:13px; color:var(--muted);">Recalcula margens, atualiza ancoragem de preço e gira selos de Oferta Relâmpago nos campeões.</p>
+            <button class="btn btn-primary" id="btnRobo4" onclick="runRobot('pricing', 'btnRobo4')">🏷️ Otimizar Preços & Selos</button>
+          </div>
+          <div class="robot-card">
+            <h3>📲 Agente 5 — Recuperador de Vendas</h3>
+            <p style="font-size:13px; color:var(--muted);">Monitora pedidos Pix pendentes e dispara mensagens de recuperação no WhatsApp para fechar a venda.</p>
+            <button class="btn btn-primary" id="btnRobo5" onclick="runRobot('recovery', 'btnRobo5')">💬 Recuperar Pix Pendentes</button>
+          </div>
+          <div class="robot-card" style="border-color:var(--accent); background:#f0fdf4;">
+            <h3>🚀 Esquadrão Completo (Todos os Agentes)</h3>
+            <p style="font-size:13px; color:#065f46;">Executa Cadastro + Campanhas + Otimização de Preços + Recuperação de Vendas de uma só vez (também roda todo dia às 08:00).</p>
+            <button class="btn btn-accent" id="btnCycle" onclick="runRobot('daily-cycle', 'btnCycle')">🔥 Rodar Esquadrão Completo</button>
           </div>
         </div>
 

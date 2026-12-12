@@ -487,11 +487,83 @@ Responda em português do Brasil de forma curta, prestativa e focada em fechar a
   };
 }
 
-// Ciclo diário completo (Robô 1 + Robô 2)
+// AGENTE 4: Otimizador de Preços, Margens & Ofertas Relâmpago
+async function runPricingOfferAgent() {
+  const settings = getSettings();
+  const margin = parseFloat(settings.default_margin || '2.9');
+  const products = db.prepare('SELECT * FROM products WHERE active = 1').all();
+
+  const badges = ['🔥 Oferta Relâmpago', '⭐ Mais Vendido', '⚡ Viral TikTok', '💎 Alta Margem', '🚚 Frete Grátis*'];
+  const updateStmt = db.prepare('UPDATE products SET price = ?, compare_at_price = ?, badge = ? WHERE id = ?');
+
+  let updated = 0;
+  products.forEach((p, idx) => {
+    const targetPrice = roundPrice(p.cost_price * margin);
+    const compareAt = roundPrice(targetPrice * 1.48);
+    const newBadge = idx < 5 ? badges[idx % badges.length] : p.badge;
+    if (Math.abs(p.price - targetPrice) > 1 || idx < 5) {
+      updateStmt.run(targetPrice, compareAt, newBadge, p.id);
+      updated++;
+    }
+  });
+
+  logAutomation(
+    'Agente 4 (Preços & Ofertas)',
+    'sucesso',
+    `${updated} produto(s) otimizado(s) com margem alvo ${margin}x e selos de conversão atualizados.`
+  );
+  return { updated, margin };
+}
+
+// AGENTE 5: Vendedor Ativo & Recuperador de Pedidos Pendentes (WhatsApp)
+async function runSalesRecoveryAgent() {
+  const settings = getSettings();
+  const pending = db
+    .prepare("SELECT * FROM orders WHERE payment_status = 'aguardando_pagamento' ORDER BY id DESC LIMIT 20")
+    .all();
+
+  let recoveredCount = 0;
+  const messages = [];
+
+  for (const o of pending) {
+    const msg = `Oi ${o.customer_name}! 😊 Vi que seu pedido *${o.order_code}* na *${settings.store_name}* (R$ ${o.total.toFixed(2).replace('.', ',')}) ainda está aguardando o Pix.\n\nSegurei seu estoque aqui! Se finalizar agora, já entra na fila prioritária de envio de hoje. Precisa que eu reenvie o código Pix?`;
+    messages.push({ order_code: o.order_code, customer: o.customer_name, phone: o.customer_phone, message: msg });
+
+    if (settings.evolution_api_url && settings.evolution_api_key && settings.evolution_instance) {
+      try {
+        const phone = o.customer_phone.replace(/\D/g, '');
+        const fullPhone = phone.startsWith('55') ? phone : `55${phone}`;
+        await fetch(
+          `${settings.evolution_api_url.replace(/\/$/, '')}/message/sendText/${settings.evolution_instance}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: settings.evolution_api_key },
+            body: JSON.stringify({ number: fullPhone, text: msg }),
+          }
+        );
+        recoveredCount++;
+      } catch {}
+    }
+  }
+
+  logAutomation(
+    'Agente 5 (Recuperação Vendas)',
+    'sucesso',
+    pending.length === 0
+      ? 'Nenhum pedido pendente de recuperação no momento.'
+      : `${pending.length} pedido(s) pendente(s) analisado(s); ${recoveredCount} disparo(s) automático(s) via WhatsApp.`
+  );
+
+  return { pending_count: pending.length, sent_auto: recoveredCount, messages };
+}
+
+// Ciclo diário completo (Esquadrão de 5 Agentes)
 async function runDailyAutomationCycle() {
-  const r1 = await runTrendHunterRobot(2);
+  const r1 = await runTrendHunterRobot(3);
   const r2 = await runCampaignCreatorRobot();
-  return { robo1: r1, robo2: r2 };
+  const r4 = await runPricingOfferAgent();
+  const r5 = await runSalesRecoveryAgent();
+  return { robo1: r1, robo2: r2, agente4: r4, agente5: r5 };
 }
 
 module.exports = {
@@ -499,5 +571,7 @@ module.exports = {
   runCampaignCreatorRobot,
   runAutoFulfillment,
   runWhatsappAssistant,
+  runPricingOfferAgent,
+  runSalesRecoveryAgent,
   runDailyAutomationCycle,
 };

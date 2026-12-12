@@ -8,6 +8,8 @@ const {
   runCampaignCreatorRobot,
   runAutoFulfillment,
   runWhatsappAssistant,
+  runPricingOfferAgent,
+  runSalesRecoveryAgent,
   runDailyAutomationCycle,
 } = require('./services/robots');
 const { createPayment } = require('./services/payments');
@@ -356,6 +358,24 @@ app.post('/api/admin/robots/campaigns', requireAdmin, async (req, res) => {
 app.post('/api/admin/robots/daily-cycle', requireAdmin, async (req, res) => {
   try {
     const result = await runDailyAutomationCycle();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/robots/pricing', requireAdmin, async (req, res) => {
+  try {
+    const result = await runPricingOfferAgent();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/robots/recovery', requireAdmin, async (req, res) => {
+  try {
+    const result = await runSalesRecoveryAgent();
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });

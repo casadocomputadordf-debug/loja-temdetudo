@@ -61,6 +61,7 @@ async function refreshAll() {
     document.getElementById('kpiProducts').textContent = `${data.stats.active_products} / ${data.stats.total_products}`;
 
     document.getElementById('navProdCount').textContent = data.products.length;
+    document.getElementById('navSupCount').textContent = (data.suppliers || []).length;
     document.getElementById('navOrderCount').textContent = data.orders.length;
     document.getElementById('navCampCount').textContent = data.campaigns.length;
 
@@ -135,6 +136,26 @@ async function refreshAll() {
       })
       .join('');
 
+    // Suppliers
+    document.getElementById('suppliersTable').innerHTML = (data.suppliers || [])
+      .map((s) => {
+        const wa = String(s.whatsapp || '').replace(/\D/g, '');
+        return `
+          <tr>
+            <td><strong>${s.name}</strong><div style="font-size:11px; color:var(--muted);">${s.notes || ''}</div></td>
+            <td>${s.niche}</td>
+            <td><strong>${s.origin}</strong><div style="font-size:11px; color:var(--accent-dark);">${s.delivery_days}</div></td>
+            <td>${s.requires_cnpj}</td>
+            <td><span class="pill ${s.status === 'conectado' ? 'pill-ok' : 'pill-info'}">${s.status}</span></td>
+            <td style="display:flex; gap:6px; flex-wrap:wrap;">
+              ${s.website_url ? `<a class="btn btn-primary" style="padding:4px 9px; font-size:11px;" target="_blank" href="${s.website_url}">🌐 Acessar Portal</a>` : ''}
+              ${wa ? `<a class="btn btn-accent" style="padding:4px 9px; font-size:11px;" target="_blank" href="https://wa.me/${wa}">📲 WhatsApp</a>` : ''}
+              <button class="btn btn-outline" style="padding:4px 9px; font-size:11px;" onclick="markSupplierConnected(${s.id})">✅ Ativar</button>
+            </td>
+          </tr>`;
+      })
+      .join('');
+
     // Orders
     document.getElementById('ordersTable').innerHTML =
       data.orders.length === 0
@@ -189,6 +210,49 @@ async function refreshAll() {
   } catch (err) {
     if (err.message.includes('Senha')) logout();
     else alert(err.message);
+  }
+}
+
+async function addSupplier(e) {
+  e.preventDefault();
+  const payload = Object.fromEntries(new FormData(e.target).entries());
+  await api('/api/admin/suppliers', { method: 'POST', body: JSON.stringify(payload) });
+  e.target.reset();
+  refreshAll();
+}
+
+async function markSupplierConnected(id) {
+  await api(`/api/admin/suppliers/${id}`, { method: 'PATCH', body: JSON.stringify({ status: 'conectado' }) });
+  refreshAll();
+}
+
+function downloadCsvTemplate() {
+  const sample = [
+    'titulo;categoria;custo;preco_venda;fotos;descricao;especificacoes;link_fornecedor',
+    'Exemplo Garrafa Térmica Inox 500ml;Cozinha;22.50;;https://exemplo.com/foto1.jpg|https://exemplo.com/foto2.jpg|https://exemplo.com/foto3.jpg|https://exemplo.com/foto4.jpg;Garrafa térmica aço inox com estoque no Brasil.;Material: Aço Inox 304|Capacidade: 500ml|Envio: 2 a 5 dias úteis;https://fornecedor.com.br/produto-1',
+  ].join('\n');
+  const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'modelo_fornecedor_nacional.csv';
+  a.click();
+}
+
+async function uploadSupplierCsv() {
+  const fileInput = document.getElementById('csvFileInput');
+  const supplierName = document.getElementById('csvSupplierName').value.trim() || 'Fornecedor Nacional BR';
+  if (!fileInput.files || !fileInput.files[0]) return alert('Selecione um arquivo .csv primeiro.');
+  const csvText = await fileInput.files[0].text();
+  try {
+    const res = await api('/api/admin/suppliers/import-csv', {
+      method: 'POST',
+      body: JSON.stringify({ csv_text: csvText, supplier_name: supplierName }),
+    });
+    alert(`🎉 ${res.imported} produto(s) nacional(is) importado(s) com sucesso para a loja!`);
+    fileInput.value = '';
+    refreshAll();
+  } catch (err) {
+    alert(err.message);
   }
 }
 

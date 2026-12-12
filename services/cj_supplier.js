@@ -34,8 +34,13 @@ async function getCjAccessToken() {
 }
 
 function roundPrice(val) {
-  const rounded = Math.max(39, Math.ceil(val / 5) * 5) - 0.10;
+  const rounded = Math.max(20, Math.ceil(val / 2) * 2) - 0.10;
   return Number(rounded.toFixed(2));
+}
+
+function competitivePriceFromCost(costBrl) {
+  const mult = costBrl <= 25 ? 1.95 : costBrl <= 75 ? 1.75 : 1.55;
+  return roundPrice(costBrl * mult);
 }
 
 function slugify(text) {
@@ -120,8 +125,8 @@ async function importFromCj({
     if (rawUsd < minUsd || rawUsd > maxUsd) continue;
 
     const costBrl = Number((rawUsd * usdToBrl).toFixed(2));
-    const salePrice = roundPrice(costBrl * margin);
-    const compareAt = roundPrice(salePrice * 1.45);
+    const salePrice = competitivePriceFromCost(costBrl);
+    const compareAt = roundPrice(salePrice * 1.4);
     const rawTitleEn = (d.productNameEn || item.nameEn || 'Produto CJ').trim();
     const enriched = await translateAndEnrichProduct(
       rawTitleEn,

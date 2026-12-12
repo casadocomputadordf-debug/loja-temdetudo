@@ -97,7 +97,36 @@ db.exec(`
     details TEXT DEFAULT '',
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
   );
+
+  CREATE TABLE IF NOT EXISTS suppliers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    niche TEXT NOT NULL,
+    origin TEXT DEFAULT 'Nacional (Brasil)',
+    delivery_days TEXT DEFAULT '2 a 5 dias úteis',
+    website_url TEXT DEFAULT '',
+    whatsapp TEXT DEFAULT '',
+    requires_cnpj TEXT DEFAULT 'MEI/CNPJ recomendado',
+    status TEXT DEFAULT 'disponivel',
+    notes TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+  );
 `);
+
+// Pré-popula diretório inicial de fornecedores/hubs nacionais verificados
+const supCount = db.prepare('SELECT COUNT(*) as c FROM suppliers').get().c;
+if (supCount === 0) {
+  const defaultSuppliers = [
+    ['Dropi (Hub Nacional BR)', 'Generalista / Multinicho', 'Nacional (Brasil)', '2 a 5 dias úteis', 'https://dropi.com.br', '', 'CPF ou MEI/CNPJ', 'disponivel', 'Principal hub de dropshipping nacional do Brasil com catálogo integrado.'],
+    ['Atacadão dos Cosméticos / Drop Make', 'Beleza & Cuidados', 'Nacional (Brasil)', '2 a 5 dias úteis', 'https://www.google.com/search?q=drop+make+fornecedor+dropshipping+nacional', '', 'MEI/CNPJ', 'disponivel', 'Maquiagem, skincare e cosméticos a pronta entrega no Brasil.'],
+    ['Kaisan (Fábrica Moda)', 'Moda Fitness & Praia', 'Nacional (Brasil)', '3 a 6 dias úteis', 'https://www.kaisan.com.br', '', 'CPF ou MEI/CNPJ', 'disponivel', 'Preço de fábrica direto do polo têxtil nacional.'],
+    ['Mix Barato', 'Calçados & Esportivos', 'Nacional (Brasil)', '2 a 5 dias úteis', 'https://www.google.com/search?q=mix+barato+dropshipping+nacional', '', 'MEI/CNPJ', 'disponivel', 'Envio nacional direto para o cliente final.'],
+    ['Cem Tecnologia / Distribuidores BR', 'Tech & Eletrônicos', 'Nacional (Brasil)', '2 a 5 dias úteis', 'https://www.google.com/search?q=fornecedor+dropshipping+nacional+eletronicos+sp', '', 'MEI/CNPJ', 'disponivel', 'Acessórios de celular, gadgets e eletrônicos com estoque em SP.'],
+    ['CJ Dropshipping (Global)', 'Generalista / Tendências', 'Internacional', '8 a 15 dias úteis', 'https://app.cjdropshipping.com', '', 'CPF', 'conectado', 'Conectado via API oficial com importação automática de 4-8 fotos reais.'],
+  ];
+  const insSup = db.prepare('INSERT INTO suppliers (name, niche, origin, delivery_days, website_url, whatsapp, requires_cnpj, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  for (const s of defaultSuppliers) insSup.run(...s);
+}
 
 // Garante colunas extras para galeria multi-ângulos e especificações técnicas reais
 const prodCols = db.prepare("PRAGMA table_info(products)").all().map((c) => c.name);

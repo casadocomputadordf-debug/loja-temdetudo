@@ -60,6 +60,7 @@
       <h2>⚡ TemDeTudo IA</h2>
       <button class="nav-btn active" onclick="showTab('overview', this)">📊 Visão Geral & Robôs</button>
       <button class="nav-btn" onclick="showTab('products', this)">🛍️ Produtos (<span id="navProdCount">0</span>)</button>
+      <button class="nav-btn" onclick="showTab('suppliers', this)">🇧🇷 Fornecedores BR (<span id="navSupCount">0</span>)</button>
       <button class="nav-btn" onclick="showTab('orders', this)">📦 Pedidos (<span id="navOrderCount">0</span>)</button>
       <button class="nav-btn" onclick="showTab('campaigns', this)">📣 Campanhas IA (<span id="navCampCount">0</span>)</button>
       <button class="nav-btn" onclick="showTab('settings', this)">⚙️ Configurações & APIs</button>
@@ -232,6 +233,42 @@
           </div>
         </div>
       </div>
+
+      <!-- TAB 2B: FORNECEDORES NACIONAIS & IMPORTADOR CSV -->
+      <section id="tab-suppliers" class="tab">
+        <h1 style="margin-bottom:16px;">🇧🇷 Central de Fornecedores Nacionais & Planilhas CSV</h1>
+
+        <div class="panel" style="background:#f0fdf4; border-color:#86efac;">
+          <h3 style="color:#166534; margin-bottom:8px;">📥 Importar Catálogo de Fornecedor Nacional via Planilha (.csv)</h3>
+          <p style="font-size:13px; color:#15803d; margin-bottom:12px;">Suba a planilha de qualquer fornecedor brasileiro (Dropi, distribuidores do Brás/SP, fábricas) com 4+ fotos reais separadas por <code>|</code>. A loja já calcula o preço competitivo de mercado automaticamente!</p>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+            <input id="csvSupplierName" placeholder="Nome do fornecedor (ex: Dropi BR / Atacado SP)" style="flex:1; min-width:220px; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px;" />
+            <input type="file" id="csvFileInput" accept=".csv,.txt" style="padding:8px; background:#fff; border:1px solid #cbd5e1; border-radius:10px;" />
+            <button class="btn btn-accent" onclick="uploadSupplierCsv()">⬆️ Importar Planilha Agora</button>
+            <button class="btn btn-outline" onclick="downloadCsvTemplate()">📄 Baixar Planilha Modelo (.csv)</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3 style="margin-bottom:12px;">🤝 Diretório de Fornecedores & Parcerias</h3>
+          <div style="overflow-x:auto; margin-bottom:18px;">
+            <table>
+              <thead><tr><th>Fornecedor</th><th>Nicho</th><th>Origem / Prazo</th><th>Exigência</th><th>Status</th><th>Ações</th></tr></thead>
+              <tbody id="suppliersTable"></tbody>
+            </table>
+          </div>
+
+          <h4 style="margin-bottom:10px;">➕ Cadastrar Novo Fornecedor Parceiro</h4>
+          <form id="newSupplierForm" onsubmit="addSupplier(event)" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px,1fr)); gap:10px;">
+            <input required name="name" placeholder="Nome do fornecedor" style="padding:9px; border:1px solid var(--border); border-radius:8px;" />
+            <input name="niche" placeholder="Nicho (ex: Casa, Tech, Pet)" style="padding:9px; border:1px solid var(--border); border-radius:8px;" />
+            <input name="delivery_days" value="2 a 5 dias úteis" placeholder="Prazo entrega" style="padding:9px; border:1px solid var(--border); border-radius:8px;" />
+            <input name="website_url" placeholder="Site / Catálogo (https://...)" style="padding:9px; border:1px solid var(--border); border-radius:8px;" />
+            <input name="whatsapp" placeholder="WhatsApp (55+DDD+num)" style="padding:9px; border:1px solid var(--border); border-radius:8px;" />
+            <button type="submit" class="btn btn-primary">Salvar Parceiro</button>
+          </form>
+        </div>
+      </section>
 
       <!-- TAB 3: ORDERS -->
       <section id="tab-orders" class="tab">

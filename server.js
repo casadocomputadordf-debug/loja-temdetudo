@@ -313,6 +313,7 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
   const orders = db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 50').all();
   const campaigns = db.prepare('SELECT * FROM campaigns ORDER BY id DESC LIMIT 30').all();
   const logs = db.prepare('SELECT * FROM automation_logs ORDER BY id DESC LIMIT 40').all();
+  const suppliers = db.prepare('SELECT * FROM suppliers ORDER BY id ASC').all();
   const settings = getSettings();
 
   const stats = db
@@ -337,8 +338,137 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
     orders,
     campaigns,
     logs,
+    suppliers,
     settings,
   });
+});
+
+// ---------- FORNECEDORES NACIONAIS & IMPORTADOR CSV ----------
+app.post('/api/admin/suppliers', requireAdmin, (req, res) => {
+  const { name, niche, origin, delivery_days, website_url, whatsapp, requires_cnpj, status, notes } = req.body || {};
+  if (!name) return res.status(400).json({ error: 'Informe o nome do fornecedor.' });
+  const r = db
+    .prepare('INSERT INTO suppliers (name, niche, origin, delivery_days, website_url, whatsapp, requires_cnpj, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(name, niche || 'Generalista', origin || 'Nacional (Brasil)', delivery_days || '2 a 5 dias úteis', website_url || '', whatsapp || '', requires_cnpj || 'MEI/CNPJ', status || 'em_negociacao', notes || '');
+  res.json({ ok: true, id: Number(r.lastInsertRowid) });
+});
+
+app.patch('/api/admin/suppliers/:id', requireAdmin, (req, res) => {
+  const { status } = req.body || {};
+  if (status) db.prepare('UPDATE suppliers SET status = ? WHERE id = ?').run(status, Number(req.params.id));
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/suppliers/:id', requireAdmin, (req, res) => {
+  db.prepare('DELETE FROM suppliers WHERE id = ?').run(Number(req.params.id));
+  res.json({ ok: true });
+});
+
+// Importador de catálogo CSV de fornecedores nacionais (suporta ; ou ,)
+app.post('/api/admin/suppliers/import-csv', requireAdmin, (req, res) => {
+  try {
+    const { csv_text, supplier_name } = req.body || {};
+    if (!csv_text || !String(csv_text).trim()) {
+      return res.status(400).json({ error: 'Envie ou cole o conteúdo CSV do fornecedor.' });
+    }
+    const lines = String(csv_text)
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length < 2) {
+      return res.status(400).json({ error: 'A planilha precisa ter cabeçalho + pelo menos 1 linha de produto.' });
+    }
+
+    const sep = lines[0].includes(';') ? ';' : ',';
+    const headers = lines[0].split(sep).map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
+    const idx = (names) => headers.findIndex((h) => names.some((n) => h.includes(n)));
+
+    const iTitle = idx(['titulo', 'nome', 'title', 'produto']);
+    const iCat = idx(['categoria', 'category', 'nicho']);
+    const iCost = idx(['custo', 'cost', 'atacado']);
+    const iPrice = idx(['venda', 'preco', 'price']);
+    const iPhotos = idx(['foto', 'imagem', 'image', 'galeria']);
+    const iDesc = idx(['desc', 'resumo']);
+    const iSpecs = idx(['especif', 'ficha', 'specs']);
+    const iLink = idx(['link', 'url', 'fornecedor_url']);
+
+    if (iTitle === -1 || iPhotos === -1) {
+      return res.status(400).json({ error: 'Colunas obrigatórias não encontradas: titulo e fotos.' });
+    }
+
+    const insertProd = db.prepare(`
+      INSERT OR IGNORE INTO products (
+        slug, title, category, short_description, description_html, image_url,
+        gallery_json, specs_json, whats_in_box,
+        cost_price, price, compare_at_price, supplier_name, supplier_url,
+        badge, rating, reviews_count, active, source
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 4.9, 58, 1, 'nacional_csv')
+    `);
+
+    let imported = 0;
+    for (let r = 1; r < lines.length; r++) {
+      const cols = lines[r].split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+      const title = cols[iTitle];
+      if (!title) continue;
+      const photosRaw = cols[iPhotos] || '';
+      const gallery = photosRaw.split('|').map((u) => u.trim()).filter((u) => u.startsWith('http'));
+      if (gallery.length === 0) continue;
+
+      const cost = parseFloat(String(cols[iCost] || '25').replace(',', '.')) || 25;
+      const explicitPrice = iPrice !== -1 ? parseFloat(String(cols[iPrice] || '').replace(',', '.')) : NaN;
+      const mult = cost <= 25 ? 1.95 : cost <= 75 ? 1.75 : 1.55;
+      const salePrice = !isNaN(explicitPrice) && explicitPrice > 0
+        ? explicitPrice
+        : Number((Math.max(20, Math.ceil((cost * mult) / 2) * 2) - 0.10).toFixed(2));
+      const compareAt = Number((Math.ceil((salePrice * 1.4) / 2) * 2 - 0.10).toFixed(2));
+
+      const category = (iCat !== -1 && cols[iCat]) || 'Utilidades';
+      const desc = (iDesc !== -1 && cols[iDesc]) || `${title} — Estoque no Brasil com entrega rápida e garantia de 90 dias.`;
+      const specsText = (iSpecs !== -1 && cols[iSpecs]) || '';
+      const specs = { 'Origem / Estoque': '🇧🇷 Brasil (Entrega Rápida)', 'Fornecedor': supplier_name || 'Fornecedor Nacional BR', 'Fotos Reais': `${gallery.length} ângulos` };
+      if (specsText) {
+        specsText.split('|').forEach((pair) => {
+          const ci = pair.indexOf(':');
+          if (ci > 0) specs[pair.slice(0, ci).trim()] = pair.slice(ci + 1).trim();
+        });
+      }
+
+      const slug =
+        title
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)+/g, '')
+          .slice(0, 55) +
+        '-br' +
+        r;
+
+      insertProd.run(
+        slug,
+        title,
+        category,
+        desc,
+        `<p><strong>${title}</strong></p><p>${desc}</p><ul><li>🇧🇷 Produto com estoque no Brasil (entrega rápida 2 a 5 dias úteis)</li><li>Fotos reais de vários ângulos acima</li><li>Garantia de 90 dias + código de rastreio</li></ul>`,
+        gallery[0],
+        JSON.stringify(gallery),
+        JSON.stringify(specs),
+        `1x ${title}\n1x Embalagem original`,
+        cost,
+        salePrice,
+        compareAt,
+        supplier_name || 'Fornecedor Nacional BR',
+        (iLink !== -1 && cols[iLink]) || '',
+        '🇧🇷 Envio BR'
+      );
+      imported++;
+    }
+
+    logAutomation('Importador Nacional CSV', 'sucesso', `${imported} produto(s) nacional(is) importado(s) de "${supplier_name || 'Planilha CSV'}".`);
+    res.json({ ok: true, imported });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/admin/robots/trend-hunter', requireAdmin, async (req, res) => {

@@ -179,6 +179,12 @@ for (const [k, v] of Object.entries(defaultSettings)) {
   insertSetting.run(k, String(v));
 }
 
+// Sempre sincroniza variáveis de ambiente do Render (CJ_API_KEY, GEMINI_API_KEY, MERCADOPAGO_ACCESS_TOKEN) se definidas
+const syncEnv = db.prepare('UPDATE settings SET value = ? WHERE key = ? AND (value IS NULL OR value = "")');
+if (process.env.CJ_API_KEY) syncEnv.run(process.env.CJ_API_KEY.trim(), 'cj_api_key');
+if (process.env.GEMINI_API_KEY) syncEnv.run(process.env.GEMINI_API_KEY.trim(), 'gemini_api_key');
+if (process.env.MERCADOPAGO_ACCESS_TOKEN) syncEnv.run(process.env.MERCADOPAGO_ACCESS_TOKEN.trim(), 'mp_access_token');
+
 function getSettings() {
   const rows = db.prepare('SELECT key, value FROM settings').all();
   const map = {};

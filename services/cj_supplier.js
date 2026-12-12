@@ -168,20 +168,15 @@ async function importFromCj({
       'Fotos Reais Disponíveis': `${images.length} ângulos`,
     };
 
-    // Extrai variantes reais (Cor/Modelo/Tamanho) já traduzidas para Padrão Brasil com foto exata + VID exato!
+    // Extrai variantes reais (Cor/Modelo/Tamanho) com foto exata + VID exato (tradução instantânea na vitrine)
     const rawVariants = Array.isArray(d.variants) ? d.variants.slice(0, 10) : [];
-    const variants = [];
-    for (let i = 0; i < rawVariants.length; i++) {
-      const v = rawVariants[i];
-      if (!v || !v.vid) continue;
-      const rawVarName = String(v.variantKey || v.variantNameEn || `Opção ${i + 1}`).slice(0, 45);
-      const ptVarName = (await googleTranslateEnToPt(rawVarName)).slice(0, 45);
-      variants.push({
+    const variants = rawVariants
+      .filter((v) => v && v.vid)
+      .map((v, i) => ({
         vid: String(v.vid),
-        name: ptVarName,
+        name: String(v.variantKey || v.variantNameEn || `Opção ${i + 1}`).slice(0, 45),
         image: typeof v.variantImage === 'string' && v.variantImage.startsWith('http') ? v.variantImage : images[0],
-      });
-    }
+      }));
 
     // Garante que a 1ª foto de capa corresponda EXATAMENTE à 1ª variante padrão (zero divergência de cor!)
     const primaryVariant = variants[0] || { vid: '', name: 'Padrão', image: images[0] };
@@ -302,9 +297,9 @@ Regra: aprove APENAS se o produto tiver apelo de venda real no Brasil e competit
     } catch {}
   }
 
-  // Fallback seguro caso Gemini esteja indisponível: NÃO aprova itens acima de R$ 35 sem validação real de mercado!
-  if (costCjBrl > 35) {
-    return { approved: false, reason: 'Aguardando validação real de mercado (não aprova item caro no escuro)' };
+  // Fallback seguro caso Gemini esteja em pausa (429): aprova itens leves (<= 800g) e acessíveis (custo <= R$ 75) com preço competitivo
+  if (costCjBrl > 75 || (weightNum > 800 && costCjBrl > 45)) {
+    return { approved: false, reason: 'Item pesado/caro barrado automaticamente no fallback' };
   }
   return {
     approved: true,

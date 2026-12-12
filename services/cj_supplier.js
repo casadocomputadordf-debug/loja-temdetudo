@@ -104,30 +104,29 @@ async function importFromCj({ keyword = 'pet water fountain', category = 'Pet Sh
       }
     }
     images = [...new Set(images)].slice(0, 8);
-    // Exige fotos reais (prioriza anúncios com 4+ fotos reais!)
-    if (images.length < 2) continue;
+    // Exige no mínimo 4 fotos reais de vários ângulos!
+    if (images.length < 4) continue;
 
     const rawUsd = parseFloat(String(d.sellPrice || item.sellPrice || '10').split('-')[0]) || 10;
     const costBrl = Number((rawUsd * usdToBrl).toFixed(2));
     const salePrice = roundPrice(costBrl * margin);
     const compareAt = roundPrice(salePrice * 1.45);
-    const title = (d.productNameEn || item.nameEn || 'Produto CJ').trim().slice(0, 95);
+    const rawTitleEn = (d.productNameEn || item.nameEn || 'Produto CJ').trim();
+    const title = await translateToPortuguese(rawTitleEn, settings.gemini_api_key);
     const slug = `${slugify(title)}-${String(pid).slice(-5).toLowerCase()}`;
     const supplierUrl = `https://app.cjdropshipping.com/product-detail.html?id=${pid}`;
 
     const specs = {
       'Código / SKU Fornecedor': d.productSku || pid,
       'Fornecedor Oficial': 'CJ Dropshipping',
-      'Peso Aproximado': d.productWeight ? `${d.productWeight} g` : 'Conforme fabricante',
+      'Peso Real': d.productWeight ? `${d.productWeight} g` : 'Conforme fabricante',
       'Material': d.materialNameEn || 'Padrão fabricante',
       'Embalagem': d.packingNameEn || 'Embalagem original protegida',
-      'Custo Base (USD)': `$ ${rawUsd.toFixed(2)}`,
+      'Fotos Reais Disponíveis': `${images.length} ângulos`,
     };
 
-    const shortDesc = `Produto real importado direto da CJ Dropshipping (${images.length} fotos reais disponíveis) com envio rastreado para todo o Brasil.`;
-    const descHtml = d.description
-      ? String(d.description).replace(/<script[\s\S]*?<\/script>/gi, '').slice(0, 4000)
-      : `<p>${shortDesc}</p>`;
+    const shortDesc = `${title} — Produto 100% real com ${images.length} fotos de vários ângulos, envio rastreado para todo o Brasil e garantia de 90 dias.`;
+    const descHtml = `<p><strong>${title}</strong></p><p>Confira todas as <strong>${images.length} fotos reais</strong> acima para ver detalhes, acabamento e ângulos exatos do produto que será enviado para o seu endereço.</p><ul><li>Código/SKU verificado: ${d.productSku || pid}</li><li>Peso aproximado: ${d.productWeight ? `${d.productWeight} g` : 'Padrão de fábrica'}</li><li>Material: ${d.materialNameEn || 'Alta durabilidade'}</li><li>Envio com código de rastreio e garantia de 90 dias</li></ul>`;
 
     insertProd.run(
       slug,
@@ -169,7 +168,70 @@ async function importFromCj({ keyword = 'pet water fountain', category = 'Pet Sh
   return { imported };
 }
 
+async function translateToPortuguese(textEn, geminiKey) {
+  const clean = String(textEn || '').trim().slice(0, 110);
+  if (!geminiKey) return clean;
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `Traduza este título de produto de e-commerce para português do Brasil de forma comercial, natural e fiel ao produto (máximo 80 caracteres, responda APENAS o título traduzido sem aspas): ${clean}` }] }],
+      }),
+    });
+    const data = await res.json();
+    const translated = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    return translated ? translated.replace(/^["']|["']$/g, '').slice(0, 90) : clean;
+  } catch {
+    return clean;
+  }
+}
+
+async function rebuildFullCatalogFromCj() {
+  // Valida acesso primeiro antes de apagar os produtos modelo
+  await getCjAccessToken();
+
+  const queries = [
+    { keyword: 'pet water fountain', category: 'Pet Shop', limit: 3 },
+    { keyword: 'pet steam brush', category: 'Pet Shop', limit: 2 },
+    { keyword: 'mini projector', category: 'Tech & Gadgets', limit: 3 },
+    { keyword: 'wifi security camera', category: 'Tech & Gadgets', limit: 3 },
+    { keyword: 'flame humidifier', category: 'Casa & Decoração', limit: 3 },
+    { keyword: 'portable blender', category: 'Cozinha', limit: 3 },
+    { keyword: 'hair dryer brush', category: 'Beleza & Cuidados', limit: 3 },
+    { keyword: 'massage gun', category: 'Saúde & Fitness', limit: 3 },
+    { keyword: 'car vacuum cleaner', category: 'Automotivo', limit: 3 },
+    { keyword: 'astronaut projector', category: 'Infantil & Presentes', limit: 2 },
+  ];
+
+  // Remove todos os produtos modelo antes de popular os 100% reais
+  db.prepare("DELETE FROM products WHERE source NOT IN ('cj_real', 'produto_real')").run();
+
+  let totalImported = 0;
+  const summary = [];
+  for (const q of queries) {
+    try {
+      const res = await importFromCj(q);
+      totalImported += res.imported.length;
+      summary.push(`${q.category}: +${res.imported.length}`);
+    } catch {
+      // continua nas próximas categorias
+    }
+  }
+
+  logAutomation(
+    'Reconstrução Catálogo Real (CJ)',
+    'sucesso',
+    `Catálogo refeito com ${totalImported} produto(s) 100% REAIS (mínimo 4 fotos cada) direto da CJ Dropshipping.`,
+    summary.join(' | ')
+  );
+
+  return { totalImported, summary };
+}
+
 module.exports = {
   getCjAccessToken,
   importFromCj,
+  rebuildFullCatalogFromCj,
 };

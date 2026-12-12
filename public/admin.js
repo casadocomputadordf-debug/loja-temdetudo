@@ -310,6 +310,23 @@ async function clearDemoProducts() {
   refreshAll();
 }
 
+async function rebuildCatalogCj() {
+  if (!confirm('Isso vai apagar os produtos modelo e importar ~25 a 30 produtos 100% REAIS direto da CJ Dropshipping em todas as categorias (somente itens com 4+ fotos reais). Continuar?')) return;
+  const btn = document.getElementById('btnRebuildCj');
+  btn.disabled = true;
+  btn.textContent = '⏳ Refazendo catálogo real (~30s)...';
+  try {
+    const res = await api('/api/admin/suppliers/cj/rebuild-catalog', { method: 'POST', body: '{}' });
+    alert(`🎉 Pronto! ${res.totalImported} produtos 100% REAIS (4 a 8 fotos cada + link exato CJ) foram publicados na sua loja!\n\n${res.summary.join('\n')}`);
+    refreshAll();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🚀 Refazer Loja Inteira com Produtos REAIS (4+ fotos)';
+  }
+}
+
 async function importRealFromCj() {
   const keyword = document.getElementById('cjKeyword').value.trim();
   const category = document.getElementById('cjCategory').value;

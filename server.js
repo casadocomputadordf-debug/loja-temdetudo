@@ -13,7 +13,7 @@ const {
   runDailyAutomationCycle,
 } = require('./services/robots');
 const { createPayment } = require('./services/payments');
-const { importFromCj } = require('./services/cj_supplier');
+const { importFromCj, rebuildFullCatalogFromCj } = require('./services/cj_supplier');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -502,6 +502,15 @@ app.post('/api/admin/suppliers/cj/import', requireAdmin, async (req, res) => {
       category: category || 'Pet Shop',
       limit: Math.min(8, Math.max(1, Number(limit || 4))),
     });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/suppliers/cj/rebuild-catalog', requireAdmin, async (req, res) => {
+  try {
+    const result = await rebuildFullCatalogFromCj();
     res.json({ ok: true, ...result });
   } catch (err) {
     res.status(400).json({ error: err.message });

@@ -119,6 +119,7 @@ async function refreshAll() {
             <td style="color:var(--accent-dark); font-weight:700;">+${fmtBRL(profit)} <span class="pill pill-ok">${marginPct}%</span></td>
             <td>
               <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                ${p.supplier_url && p.supplier_url.includes('product-detail') ? `<a class="btn btn-accent" style="padding:4px 8px; font-size:11px;" target="_blank" href="${p.supplier_url}">🛒 Link Exato CJ</a>` : ''}
                 <a class="btn btn-outline" style="padding:4px 8px; font-size:11px;" target="_blank" href="${aliUrl}">AliExpress</a>
                 <a class="btn btn-outline" style="padding:4px 8px; font-size:11px;" target="_blank" href="${cjUrl}">CJ Drop</a>
                 <a class="btn btn-outline" style="padding:4px 8px; font-size:11px;" target="_blank" href="${shopeeUrl}">Shopee BR</a>
@@ -300,6 +301,35 @@ async function pauseGenericProducts() {
   const res = await api('/api/admin/products/pause-generic', { method: 'POST', body: '{}' });
   alert(`✅ ${res.paused} produto(s) com foto genérica foram pausados.`);
   refreshAll();
+}
+
+async function clearDemoProducts() {
+  if (!confirm('Remover todos os produtos modelo e manter APENAS produtos reais importados de fornecedores?')) return;
+  const res = await api('/api/admin/products/clear-demo', { method: 'POST', body: '{}' });
+  alert(`✅ ${res.removed} produto(s) modelo removido(s). Agora você só tem produtos 100% reais!`);
+  refreshAll();
+}
+
+async function importRealFromCj() {
+  const keyword = document.getElementById('cjKeyword').value.trim();
+  const category = document.getElementById('cjCategory').value;
+  if (!keyword) return alert('Digite o produto que deseja importar (ex: pet water fountain, mini projector).');
+  const btn = document.getElementById('btnImportCj');
+  btn.disabled = true;
+  btn.textContent = '⏳ Importando da CJ...';
+  try {
+    const res = await api('/api/admin/suppliers/cj/import', {
+      method: 'POST',
+      body: JSON.stringify({ keyword, category, limit: 4 }),
+    });
+    alert(`✅ ${res.imported.length} produto(s) REAL(is) importado(s) da CJ Dropshipping com galeria multi-fotos e link direto do fornecedor!`);
+    refreshAll();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '⬇️ Importar 4 Produtos Reais da CJ';
+  }
 }
 
 async function toggleProduct(id, active) {

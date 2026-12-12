@@ -133,6 +133,10 @@ const defaultSettings = {
   evolution_instance: process.env.EVOLUTION_INSTANCE || '',
   meta_pixel_id: '',
   tiktok_pixel_id: '',
+  cj_api_key: process.env.CJ_API_KEY || '',
+  cj_access_token: '',
+  cj_token_expiry: '',
+  usd_brl_rate: '5.80',
 };
 
 const insertSetting = db.prepare(

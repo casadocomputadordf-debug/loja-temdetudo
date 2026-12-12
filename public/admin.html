@@ -143,8 +143,22 @@
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button class="btn btn-accent" onclick="openRealProductModal(null)">➕ Cadastrar Produto Real (Multi-Fotos)</button>
             <button class="btn btn-outline" onclick="pauseGenericProducts()">🚫 Pausar Fotos Genéricas</button>
-            <button class="btn btn-primary" onclick="runRobot('trend-hunter', null)">+ Caçar Novos com IA</button>
+            <button class="btn btn-outline" style="color:var(--danger);" onclick="clearDemoProducts()">🗑️ Limpar Modelo</button>
           </div>
+        </div>
+
+        <div class="panel" style="background:#eef2ff; border-color:#c7d2fe;">
+          <h3 style="margin-bottom:8px; color:#312e81;">🔌 Importar Produtos REAIS direto da CJ Dropshipping (4 a 8 fotos reais + link direto de compra)</h3>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input id="cjKeyword" placeholder="Produto em inglês (ex: pet water fountain, mini projector, car vacuum)" style="flex:2; min-width:220px; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px;" />
+            <select id="cjCategory" style="flex:1; min-width:160px; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px;">
+              <option>Pet Shop</option><option>Tech & Gadgets</option><option>Casa & Decoração</option>
+              <option>Cozinha</option><option>Beleza & Cuidados</option><option>Saúde & Fitness</option>
+              <option>Automotivo</option><option>Moda & Acessórios</option><option>Infantil & Presentes</option>
+            </select>
+            <button class="btn btn-primary" id="btnImportCj" onclick="importRealFromCj()">⬇️ Importar 4 Produtos Reais da CJ</button>
+          </div>
+          <p style="font-size:12px; color:#4338ca; margin-top:8px;">Configure sua <strong>CJ API Key</strong> gratuita na aba <strong>⚙️ Configurações & APIs</strong> (em app.cjdropshipping.com → My CJ → Authorization → API).</p>
         </div>
         <div class="panel" style="overflow-x:auto;">
           <table>
@@ -256,6 +270,8 @@
                 <label>Agendador Diário Ativo?</label>
                 <select name="cron_enabled"><option value="true">Ativado</option><option value="false">Pausado</option></select>
               </div>
+              <div class="form-group full"><label>CJ Dropshipping API Key (Gratuita — importa produtos REAIS com 4-8 fotos, SKU e link de compra)</label><input name="cj_api_key" placeholder="CJUserNum@api@..." /></div>
+              <div class="form-group"><label>Cotação Dólar -> Real (para cálculo automático CJ)</label><input name="usd_brl_rate" type="number" step="0.05" placeholder="5.80" /></div>
               <div class="form-group full"><label>Chave API Gemini (Opcional — gera produtos/campanhas ilimitados com IA)</label><input name="gemini_api_key" placeholder="Cole sua GEMINI_API_KEY aqui" /></div>
               <div class="form-group full"><label>Mercado Pago Access Token (Opcional — ativa Pix real na sua conta)</label><input name="mp_access_token" placeholder="APP_USR-..." /></div>
               <div class="form-group"><label>Meta Pixel ID (Facebook / Instagram Ads)</label><input name="meta_pixel_id" placeholder="Ex: 123456789012345" /></div>

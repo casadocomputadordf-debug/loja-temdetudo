@@ -13,6 +13,7 @@ const {
   runDailyAutomationCycle,
 } = require('./services/robots');
 const { createPayment } = require('./services/payments');
+const { importFromCj } = require('./services/cj_supplier');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -490,6 +491,27 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// Importação REAL direto da API Oficial da CJ Dropshipping (4-8 fotos reais + SKU + link exato do fornecedor)
+app.post('/api/admin/suppliers/cj/import', requireAdmin, async (req, res) => {
+  try {
+    const { keyword, category, limit } = req.body || {};
+    const result = await importFromCj({
+      keyword: keyword || 'pet water fountain',
+      category: category || 'Pet Shop',
+      limit: Math.min(8, Math.max(1, Number(limit || 4))),
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Limpar produtos modelo (deixa apenas produtos reais importados de fornecedor)
+app.post('/api/admin/products/clear-demo', requireAdmin, (req, res) => {
+  const r = db.prepare("DELETE FROM products WHERE source NOT IN ('cj_real', 'produto_real')").run();
+  res.json({ ok: true, removed: r.changes });
 });
 
 // Pausar todos os produtos que ainda estão com fotos genéricas do Unsplash

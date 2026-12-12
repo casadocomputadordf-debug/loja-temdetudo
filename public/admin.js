@@ -54,6 +54,7 @@ async function enterAdmin() {
 async function refreshAll() {
   try {
     const data = await api('/api/admin/overview');
+    lastOverviewProducts = data.products || [];
     document.getElementById('kpiRevenue').textContent = fmtBRL(data.stats.paid_revenue);
     document.getElementById('kpiProfit').textContent = fmtBRL(data.stats.paid_profit);
     document.getElementById('kpiOrders').textContent = data.stats.total_orders;
@@ -125,6 +126,7 @@ async function refreshAll() {
             </td>
             <td><span class="pill ${p.active ? 'pill-ok' : 'pill-warn'}">${p.active ? 'Ativo' : 'Rascunho'}</span></td>
             <td>
+              <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="editProductPrompt(${p.id})">✏️ Editar Foto/Preço</button>
               <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="toggleProduct(${p.id}, ${p.active ? 0 : 1})">${p.active ? 'Pausar' : 'Publicar'}</button>
               <button class="btn btn-outline" style="padding:5px 9px; font-size:12px; color:var(--danger);" onclick="deleteProduct(${p.id})">Excluir</button>
             </td>
@@ -202,6 +204,22 @@ async function runRobot(endpoint, btnId) {
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = orig; }
   }
+}
+
+let lastOverviewProducts = [];
+
+async function editProductPrompt(id) {
+  const p = lastOverviewProducts.find((x) => x.id === id);
+  if (!p) return;
+  const newImg = prompt('Cole a URL da nova foto do produto (ou mantenha a atual):', p.image_url);
+  if (newImg === null) return;
+  const newPrice = prompt('Novo preço de venda (R$):', String(p.price));
+  if (newPrice === null) return;
+  await api(`/api/admin/products/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ image_url: newImg.trim() || p.image_url, price: Number(newPrice) || p.price }),
+  });
+  refreshAll();
 }
 
 async function toggleProduct(id, active) {

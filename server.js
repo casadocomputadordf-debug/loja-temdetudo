@@ -384,20 +384,20 @@ app.post('/api/admin/robots/recovery', requireAdmin, async (req, res) => {
 
 app.patch('/api/admin/products/:id', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
-  const { active, price, title } = req.body || {};
+  const { active, price, title, image_url, short_description, description_html } = req.body || {};
   const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: 'Produto não encontrado.' });
 
   const newActive = active !== undefined ? (active ? 1 : 0) : existing.active;
   const newPrice = price !== undefined ? Number(price) : existing.price;
   const newTitle = title !== undefined ? String(title) : existing.title;
+  const newImg = image_url !== undefined ? String(image_url) : existing.image_url;
+  const newShort = short_description !== undefined ? String(short_description) : existing.short_description;
+  const newHtml = description_html !== undefined ? String(description_html) : existing.description_html;
 
-  db.prepare('UPDATE products SET active = ?, price = ?, title = ? WHERE id = ?').run(
-    newActive,
-    newPrice,
-    newTitle,
-    id
-  );
+  db.prepare(
+    'UPDATE products SET active = ?, price = ?, title = ?, image_url = ?, short_description = ?, description_html = ? WHERE id = ?'
+  ).run(newActive, newPrice, newTitle, newImg, newShort, newHtml, id);
   res.json({ ok: true });
 });
 

@@ -189,6 +189,38 @@ for (const p of catalogSeed) {
   newlySeeded++;
 }
 
+const studioImagesBySlug = {
+  'bebedouro-fonte-automatica-silenciosa-pets': '/images/bebedouro-fonte-pet.jpg',
+  'escova-removedora-pelos-pet-vapor-autolimpante': '/images/escova-vapor-pet.jpg',
+  'escova-removedora-pelos-pet-autolimpante': '/images/escova-vapor-pet.jpg',
+  'bolinha-interativa-eletrica-gatos-caes': '/images/bolinha-eletrica-pet.jpg',
+  'camera-lampada-wifi-360-full-hd': '/images/camera-lampada-wifi.jpg',
+  'mini-projetor-portatil-smart-4k-wifi': '/images/mini-projetor-4k.jpg',
+  'mini-impressora-termica-portatil-bluetooth': '/images/mini-impressora-termica.jpg',
+  'escova-alisadora-modeladora-5em1-profissional': '/images/escova-modeladora-5em1.jpg',
+  'umidificador-vulcao-efeito-chama-aromaterapia': '/images/umidificador-vulcao.jpg',
+};
+
+const updateStudioImg = db.prepare('UPDATE products SET image_url = ? WHERE slug = ? OR slug LIKE ?');
+for (const [slugKey, imgPath] of Object.entries(studioImagesBySlug)) {
+  updateStudioImg.run(imgPath, slugKey, `${slugKey}%`);
+}
+
+// Também garante por palavras-chave no título para produtos gerados pelo Robô 1
+db.prepare("UPDATE products SET image_url = '/images/bebedouro-fonte-pet.jpg' WHERE LOWER(title) LIKE '%bebedouro%'").run();
+db.prepare("UPDATE products SET image_url = '/images/escova-vapor-pet.jpg' WHERE LOWER(title) LIKE '%escova%pet%'").run();
+db.prepare("UPDATE products SET image_url = '/images/bolinha-eletrica-pet.jpg' WHERE LOWER(title) LIKE '%bolinha%'").run();
+db.prepare("UPDATE products SET image_url = '/images/camera-lampada-wifi.jpg' WHERE LOWER(title) LIKE '%lâmpada%' OR LOWER(title) LIKE '%lampada%'").run();
+db.prepare("UPDATE products SET image_url = '/images/mini-projetor-4k.jpg' WHERE LOWER(title) LIKE '%projetor smart%'").run();
+db.prepare("UPDATE products SET image_url = '/images/mini-impressora-termica.jpg' WHERE LOWER(title) LIKE '%impressora%'").run();
+db.prepare("UPDATE products SET image_url = '/images/escova-modeladora-5em1.jpg' WHERE LOWER(title) LIKE '%5 em 1%'").run();
+db.prepare("UPDATE products SET image_url = '/images/umidificador-vulcao.jpg' WHERE LOWER(title) LIKE '%vulcão%' OR LOWER(title) LIKE '%vulcao%'").run();
+db.prepare("UPDATE products SET image_url = '/images/mini-aspirador-carro.jpg' WHERE LOWER(title) LIKE '%mini aspirador%'").run();
+db.prepare("UPDATE products SET image_url = '/images/mini-processador-usb.jpg' WHERE LOWER(title) LIKE '%processador%'").run();
+db.prepare("UPDATE products SET image_url = '/images/compressor-ar-portatil.jpg' WHERE LOWER(title) LIKE '%compressor%'").run();
+db.prepare("UPDATE products SET image_url = '/images/robo-aspirador-slim.jpg' WHERE LOWER(title) LIKE '%robô aspirador%' OR LOWER(title) LIKE '%robo aspirador%'").run();
+db.prepare("UPDATE products SET image_url = '/images/pistola-massageadora.jpg' WHERE LOWER(title) LIKE '%pistola%'").run();
+
 if (newlySeeded > 0) {
   logAutomation('Sistema', 'sucesso', `Catálogo expandido com +${newlySeeded} produtos best-sellers em 9 categorias.`);
 }

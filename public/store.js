@@ -138,21 +138,48 @@ function renderProducts() {
 function openProduct(id) {
   const p = allProducts.find((x) => x.id === id);
   if (!p) return;
+  trackPixelEvent('ViewContent', { content_name: p.title, value: p.price, currency: 'BRL' });
   const pixPrice = p.price * (1 - storeConfig.pix_discount_percent / 100);
+  const discount = Math.max(5, Math.round((1 - p.price / p.compare_at_price) * 100));
   document.getElementById('pmTitle').textContent = p.title;
   document.getElementById('pmBody').innerHTML = `
-    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px,1fr)); gap:20px;">
-      <img src="${p.image_url}" style="width:100%; border-radius:14px; object-fit:cover; max-height:320px;" />
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px,1fr)); gap:22px; align-items:start;">
+      <div style="background:#f8fafc; border:1px solid var(--border); border-radius:16px; padding:12px; text-align:center;">
+        <img src="${p.image_url}" alt="${p.title}" style="width:100%; border-radius:12px; object-fit:contain; max-height:340px; background:#fff;" />
+        <div style="display:flex; justify-content:center; gap:8px; margin-top:10px; flex-wrap:wrap; font-size:11px; color:var(--muted); font-weight:600;">
+          <span>✅ Em estoque</span>
+          <span>• 🚚 Rastreio completo</span>
+          <span>• 🛡️ Garantia 90 dias</span>
+        </div>
+      </div>
       <div>
-        <div class="card-cat">${p.category} • ${p.supplier_name}</div>
-        <div class="card-rating" style="margin:6px 0 12px;">★★★★★ <span>${p.rating} (${p.reviews_count} avaliações)</span></div>
-        <div class="compare-price">${fmtBRL(p.compare_at_price)}</div>
-        <div class="main-price" style="font-size:28px;">${fmtBRL(p.price)}</div>
-        <div class="pix-price" style="font-size:14px;">⚡ ${fmtBRL(pixPrice)} no Pix ou até 12x de ${fmtBRL(p.price / 12)}</div>
-        <div style="margin:14px 0; font-size:14px; color:#334155;">${p.description_html}</div>
-        <button class="btn btn-accent" style="width:100%; padding:13px;" onclick="closeModal('productModal'); addToCart(${p.id}, true);">
-          Adicionar e Comprar Agora
+        <div class="card-cat">${p.category} • ${p.badge || 'Destaque'}</div>
+        <div class="card-rating" style="margin:6px 0 10px;">★★★★★ <span>${p.rating} (${p.reviews_count} clientes satisfeitos)</span></div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span class="compare-price">${fmtBRL(p.compare_at_price)}</span>
+          <span style="background:#dcfce7; color:#166534; font-size:11px; font-weight:800; padding:2px 8px; border-radius:999px;">ECONOMIZE ${discount}%</span>
+        </div>
+        <div class="main-price" style="font-size:30px; margin-top:2px;">${fmtBRL(p.price)}</div>
+        <div class="pix-price" style="font-size:14px;">⚡ ${fmtBRL(pixPrice)} no Pix (${storeConfig.pix_discount_percent}% OFF) ou até 12x de ${fmtBRL(p.price / 12)}</div>
+
+        <button class="btn btn-accent" style="width:100%; padding:14px; font-size:15px; margin:12px 0;" onclick="closeModal('productModal'); addToCart(${p.id}, true);">
+          🛒 Comprar Agora com Desconto
         </button>
+
+        <div style="background:#f8fafc; border:1px solid var(--border); border-radius:12px; padding:14px; margin-top:12px;">
+          <h4 style="font-size:13px; margin-bottom:8px; color:var(--text);">📋 Descrição & Diferenciais</h4>
+          <div style="font-size:13px; color:#334155; line-height:1.6;">${p.description_html}</div>
+        </div>
+
+        <div style="background:#f8fafc; border:1px solid var(--border); border-radius:12px; padding:14px; margin-top:10px;">
+          <h4 style="font-size:13px; margin-bottom:8px; color:var(--text);">⚙️ Ficha Técnica & Garantias</h4>
+          <table style="width:100%; font-size:12px; border-collapse:collapse;">
+            <tr><td style="padding:4px 0; color:var(--muted);">Categoria</td><td style="padding:4px 0; font-weight:600; text-align:right;">${p.category}</td></tr>
+            <tr><td style="padding:4px 0; color:var(--muted);">Garantia</td><td style="padding:4px 0; font-weight:600; text-align:right;">90 dias contra defeitos</td></tr>
+            <tr><td style="padding:4px 0; color:var(--muted);">Troca / Devolução</td><td style="padding:4px 0; font-weight:600; text-align:right;">Grátis em até 7 dias</td></tr>
+            <tr><td style="padding:4px 0; color:var(--muted);">Envio</td><td style="padding:4px 0; font-weight:600; text-align:right;">Todo Brasil com Rastreio</td></tr>
+          </table>
+        </div>
       </div>
     </div>
   `;

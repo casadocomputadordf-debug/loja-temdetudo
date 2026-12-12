@@ -504,16 +504,14 @@ async function runCompetitivePricingSyncAgent() {
 
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`;
-        const prompt = `Você é um especialista em precificação e arbitragem de e-commerce no Brasil (Amazon Brasil, Shopee BR e Mercado Livre).
-Analise os produtos abaixo. Para cada um, estime o MENOR preço real encontrado hoje no Brasil (Amazon/Shopee) e o preço médio de venda competitivo no Mercado Livre.
-Se o Custo_CJ for MAIOR que o menor preço de compra no Brasil (br_buy_cost < Custo_CJ * 0.85), recomende "source":"BR" e sugira um "competitive_price" lucrativo e competitivo com o Mercado Livre (pelo menos 1.5x o br_buy_cost).
-Caso contrário, mantenha "source":"CJ" com "competitive_price" competitivo.
+        const prompt = `Você é um especialista em precificação e arbitragem de e-commerce no Brasil comparando TODAS as principais fontes: Amazon BR, Shopee BR, AliExpress, Mercado Livre e CJ Dropshipping.
+Analise os produtos abaixo. Para cada um, escolha o MELHOR fornecedor (mais barato e confiável) entre "Shopee BR", "Amazon BR", "AliExpress", "Mercado Livre" ou "CJ", estime o menor custo real de compra ("best_cost") e defina um "competitive_price" lucrativo e competitivo no Brasil (pelo menos 1.55x o best_cost).
 
 Produtos:
 ${listStr}
 
 Responda APENAS um array JSON válido:
-[{"id": 123, "source": "BR" | "CJ", "br_buy_cost": 22.0, "competitive_price": 46.9}]`;
+[{"id": 123, "best_supplier": "Shopee BR" | "Amazon BR" | "AliExpress" | "Mercado Livre" | "CJ", "best_cost": 22.0, "competitive_price": 45.9}]`;
 
         const resp = await fetch(url, {
           method: 'POST',
@@ -530,26 +528,32 @@ Responda APENAS um array JSON válido:
             const orig = byId[Number(item.id)];
             if (!orig) continue;
             const compPrice = roundPrice(Number(item.competitive_price) || orig.price);
-            const compareAt = roundPrice(compPrice * 1.4);
+            const bestSup = String(item.best_supplier || 'CJ');
+            const bestCost = Number(item.best_cost);
 
-            if (item.source === 'BR' && Number(item.br_buy_cost) > 5 && Number(item.br_buy_cost) < orig.cost_price) {
-              const newCost = Number(Number(item.br_buy_cost).toFixed(2));
-              const finalPrice = Math.max(roundPrice(newCost * 1.65), compPrice);
+            if (bestSup !== 'CJ' && bestCost > 5 && bestCost < orig.cost_price * 0.9) {
+              const newCost = Number(bestCost.toFixed(2));
+              const finalPrice = Math.max(roundPrice(newCost * 1.6), compPrice);
               const q = encodeURIComponent(orig.title.split(' ').slice(0, 5).join(' '));
-              const amazonUrl = `https://www.amazon.com.br/s?k=${q}&s=price-asc-rank`;
+              const supUrls = {
+                'Amazon BR': `https://www.amazon.com.br/s?k=${q}&s=price-asc-rank`,
+                'Shopee BR': `https://shopee.com.br/search?keyword=${q}&sortBy=price`,
+                'AliExpress': `https://pt.aliexpress.com/wholesale?SearchText=${q}&SortType=price_asc`,
+                'Mercado Livre': `https://lista.mercadolivre.com.br/${q.replace(/%20/g, '-')}_OrderId_PRICE`,
+              };
               updBr.run(
                 newCost,
                 finalPrice,
                 roundPrice(finalPrice * 1.4),
-                '🇧🇷 Arbitragem BR (Amazon/Shopee)',
-                amazonUrl,
-                '💎 Melhor Preço BR',
+                `🏆 Melhor Fonte: ${bestSup}`,
+                supUrls[bestSup] || supUrls['Shopee BR'],
+                '💎 Melhor Preço',
                 orig.id
               );
               switchedToBr++;
               repriced++;
             } else if (compPrice > orig.cost_price * 1.35 && Math.abs(compPrice - orig.price) > 2) {
-              updPrice.run(compPrice, compareAt, orig.id);
+              updPrice.run(compPrice, roundPrice(compPrice * 1.4), orig.id);
               repriced++;
             }
           }

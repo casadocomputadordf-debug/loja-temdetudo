@@ -18,6 +18,7 @@ const {
   rebuildFullCatalogFromCj,
   runCheapViralCjAgent,
   runTrendingWinnersCjAgent,
+  runCompetitivePricingSyncAgent,
   startMassCatalogExpansion,
   stopMassCatalogExpansion,
   getMassJobStatus,
@@ -549,6 +550,15 @@ app.post('/api/admin/robots/cheap-viral', requireAdmin, async (req, res) => {
 app.post('/api/admin/robots/trending-winners', requireAdmin, async (req, res) => {
   try {
     const result = await runTrendingWinnersCjAgent();
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/robots/arbitrage', requireAdmin, async (req, res) => {
+  try {
+    const result = await runCompetitivePricingSyncAgent();
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err.message });

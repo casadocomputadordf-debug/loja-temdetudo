@@ -110,16 +110,18 @@ async function refreshAll() {
         const profit = p.price - p.cost_price;
         const marginPct = p.price > 0 ? Math.round((profit / p.price) * 100) : 0;
         const q = encodeURIComponent(p.title.split(' ').slice(0, 5).join(' '));
-        const aliUrl = `https://pt.aliexpress.com/wholesale?SearchText=${q}&SortType=total_tranpro_desc`;
+        const amazonUrl = `https://www.amazon.com.br/s?k=${q}&s=price-asc-rank`;
+        const mlUrl = `https://lista.mercadolivre.com.br/${q.replace(/%20/g, '-')}_OrderId_PRICE`;
         const cjUrl = `https://app.cjdropshipping.com/list-detail.html?search=${q}`;
-        const shopeeUrl = `https://shopee.com.br/search?keyword=${q}&sortBy=sales`;
+        const shopeeUrl = `https://shopee.com.br/search?keyword=${q}&sortBy=price`;
+        const isBrArb = String(p.supplier_name || '').includes('Arbitragem BR');
         return `
           <tr>
             <td style="display:flex; align-items:center; gap:10px;">
               <img src="${p.image_url}" style="width:42px; height:42px; border-radius:8px; object-fit:cover;" />
               <div>
                 <strong>${p.title}</strong>
-                <div style="font-size:11px; color:var(--muted);">${p.supplier_name}</div>
+                <div style="font-size:11px; color:${isBrArb ? '#059669' : 'var(--muted)'}; font-weight:${isBrArb ? '700' : '400'};">${p.supplier_name}</div>
               </div>
             </td>
             <td>${p.category}</td>
@@ -128,10 +130,10 @@ async function refreshAll() {
             <td style="color:var(--accent-dark); font-weight:700;">+${fmtBRL(profit)} <span class="pill pill-ok">${marginPct}%</span></td>
             <td>
               <div style="display:flex; gap:5px; flex-wrap:wrap;">
-                ${p.supplier_url && p.supplier_url.includes('product-detail') ? `<a class="btn btn-accent" style="padding:4px 8px; font-size:11px;" target="_blank" href="${p.supplier_url}">🛒 Link Exato CJ</a>` : ''}
-                <a class="btn btn-outline" style="padding:4px 8px; font-size:11px;" target="_blank" href="${aliUrl}">AliExpress</a>
-                <a class="btn btn-outline" style="padding:4px 8px; font-size:11px;" target="_blank" href="${cjUrl}">CJ Drop</a>
+                <a class="btn ${isBrArb ? 'btn-accent' : 'btn-outline'}" style="padding:4px 8px; font-size:11px;" target="_blank" href="${amazonUrl}">Amazon BR</a>
+                <a class="btn btn-outline" style="padding:4px 8px; font-size:11px;" target="_blank" href="${mlUrl}">Mercado Livre</a>
                 <a class="btn btn-outline" style="padding:4px 8px; font-size:11px;" target="_blank" href="${shopeeUrl}">Shopee BR</a>
+                ${p.supplier_url && p.supplier_url.includes('product-detail') ? `<a class="btn ${isBrArb ? 'btn-outline' : 'btn-primary'}" style="padding:4px 8px; font-size:11px;" target="_blank" href="${p.supplier_url}">CJ Exato</a>` : `<a class="btn btn-outline" style="padding:4px 8px; font-size:11px;" target="_blank" href="${cjUrl}">CJ Drop</a>`}
               </div>
             </td>
             <td><span class="pill ${p.active ? 'pill-ok' : 'pill-warn'}">${p.active ? 'Ativo' : 'Rascunho'}</span></td>

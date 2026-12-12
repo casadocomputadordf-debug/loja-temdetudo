@@ -124,9 +124,7 @@ async function importFromCj({
     const rawUsd = parseFloat(String(d.sellPrice || item.sellPrice || '10').split('-')[0]) || 10;
     if (rawUsd < minUsd || rawUsd > maxUsd) continue;
 
-    const costBrl = Number((rawUsd * usdToBrl).toFixed(2));
-    const salePrice = competitivePriceFromCost(costBrl);
-    const compareAt = roundPrice(salePrice * 1.4);
+    const costCjBrl = Number((rawUsd * usdToBrl).toFixed(2));
     const rawTitleEn = (d.productNameEn || item.nameEn || 'Produto CJ').trim();
     const enriched = await translateAndEnrichProduct(
       rawTitleEn,
@@ -136,8 +134,30 @@ async function importFromCj({
       settings.gemini_api_key
     );
 
+    // REGRA OBRIGATÓRIA: valida preço competitivo e melhor fornecedor ANTES de cadastrar!
+    const preCheck = await preValidateMarketAndSupplier(
+      enriched.title,
+      costCjBrl,
+      d.productWeight,
+      settings.gemini_api_key
+    );
+    if (!preCheck.approved) continue;
+
+    const costBrl = preCheck.cost_brl;
+    const salePrice = preCheck.sale_price;
+    const compareAt = roundPrice(salePrice * 1.4);
+
     const slug = `${slugify(enriched.title)}-${String(pid).slice(-5).toLowerCase()}`;
-    const supplierUrl = `https://app.cjdropshipping.com/product-detail.html?id=${pid}`;
+    const qEnc = encodeURIComponent(enriched.title.split(' ').slice(0, 5).join(' '));
+    const supUrls = {
+      'CJ': `https://app.cjdropshipping.com/product-detail.html?id=${pid}`,
+      'Shopee BR': `https://shopee.com.br/search?keyword=${qEnc}&sortBy=price`,
+      'Amazon BR': `https://www.amazon.com.br/s?k=${qEnc}&s=price-asc-rank`,
+      'AliExpress': `https://pt.aliexpress.com/wholesale?SearchText=${qEnc}&SortType=price_asc`,
+    };
+    const finalSupplierName =
+      preCheck.best_supplier === 'CJ' ? 'CJ Dropshipping (Real)' : `🏆 Melhor Fonte: ${preCheck.best_supplier}`;
+    const supplierUrl = supUrls[preCheck.best_supplier] || supUrls['CJ'];
 
     const specs = {
       'Código / SKU Fornecedor': d.productSku || pid,
@@ -184,9 +204,9 @@ async function importFromCj({
       costBrl,
       salePrice,
       compareAt,
-      'CJ Dropshipping (Real)',
+      finalSupplierName,
       supplierUrl,
-      customBadge || `${images.length} Fotos Reais`,
+      preCheck.best_supplier === 'CJ' ? (customBadge || `${images.length} Fotos Reais`) : '💎 Melhor Preço BR',
       4.9,
       Math.floor(45 + Math.random() * 140)
     );
@@ -224,6 +244,69 @@ async function googleTranslateEnToPt(text) {
   } catch {
     return text;
   }
+}
+
+// REGRA OBRIGATÓRIA PRÉ-CADASTRO: verifica viabilidade, preço competitivo no Brasil e melhor fornecedor ANTES de cadastrar!
+async function preValidateMarketAndSupplier(titlePt, costCjBrl, weightG, geminiKey) {
+  // Trava de segurança matemática para itens volumosos/pesados vindos da China
+  const weightNum = parseFloat(String(weightG || '0').split('-')[0]) || 0;
+  if (weightNum > 1200 && costCjBrl > 80) {
+    return { approved: false, reason: 'Item pesado/volumoso com custo alto para importação' };
+  }
+
+  if (geminiKey) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`;
+      const prompt = `Antes de cadastrar este produto na loja online brasileira, faça análise rigorosa de mercado (Mercado Livre, Shopee BR, Amazon BR):
+Produto: "${titlePt}"
+Custo na CJ Dropshipping: R$ ${costCjBrl.toFixed(2)}
+Peso: ${weightG || 'N/A'} g
+
+Responda APENAS JSON válido:
+{
+  "approved": true | false,
+  "best_supplier": "CJ" | "Shopee BR" | "Amazon BR" | "AliExpress",
+  "best_cost_brl": 25.0,
+  "competitive_price_brl": 54.9,
+  "reason": "curta"
+}
+Regra: aprove APENAS se o produto tiver apelo de venda real no Brasil e competitive_price_brl for competitivo no mercado mantendo lucro >= 35% sobre best_cost_brl.`;
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        const txt = d?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const m = txt.match(/\{[\s\S]*\}/);
+        if (m) {
+          const v = JSON.parse(m[0]);
+          if (v.approved === false) return { approved: false, reason: v.reason || 'Fora de mercado' };
+          const bestCost = Number(v.best_cost_brl) > 4 ? Number(v.best_cost_brl) : costCjBrl;
+          const compPrice = roundPrice(Number(v.competitive_price_brl) || competitivePriceFromCost(bestCost));
+          if (compPrice < bestCost * 1.35) return { approved: false, reason: 'Margem insuficiente no preço de mercado' };
+          return {
+            approved: true,
+            best_supplier: v.best_supplier || 'CJ',
+            cost_brl: Number(bestCost.toFixed(2)),
+            sale_price: compPrice,
+          };
+        }
+      }
+    } catch {}
+  }
+
+  // Fallback seguro caso Gemini esteja em cooldown: só aprova itens leves e acessíveis (custo <= R$ 85)
+  if (costCjBrl > 85) {
+    return { approved: false, reason: 'Custo acima do teto automático sem validação de mercado' };
+  }
+  return {
+    approved: true,
+    best_supplier: 'CJ',
+    cost_brl: costCjBrl,
+    sale_price: competitivePriceFromCost(costCjBrl),
+  };
 }
 
 async function translateAndEnrichProduct(rawTitleEn, materialEn, weightG, photosCount, geminiKey) {

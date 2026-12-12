@@ -179,7 +179,7 @@ const defaultSettings = {
   cj_api_key: process.env.CJ_API_KEY || '',
   cj_access_token: '',
   cj_token_expiry: '',
-  cj_auto_pay: 'false',
+  cj_auto_pay: process.env.CJ_API_KEY ? 'true' : 'false',
   usd_brl_rate: '5.80',
 };
 

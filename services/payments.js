@@ -127,6 +127,59 @@ async function createPayment({ orderCode, total, customerName, customerEmail, cu
     }
   }
 
+  // 1B. Mercado Pago Cartão de Crédito Real (Checkout Pro oficial — até 12x com antifraude MP)
+  if (mpToken && paymentMethod === 'cartao') {
+    try {
+      const storeUrl = process.env.RENDER_EXTERNAL_URL || 'https://loja-temdetudo.onrender.com';
+      const resp = await fetch('https://api.mercadopago.com/checkout/preferences', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${mpToken}`,
+        },
+        body: JSON.stringify({
+          external_reference: orderCode,
+          items: [
+            {
+              title: `Pedido ${orderCode} - ${settings.store_name || 'TemDeTudo'}`,
+              quantity: 1,
+              currency_id: 'BRL',
+              unit_price: Number(total.toFixed(2)),
+            },
+          ],
+          payer: {
+            name: customerName,
+            email: customerEmail,
+          },
+          payment_methods: {
+            installments: 12,
+          },
+          back_urls: {
+            success: `${storeUrl}/?pedido=${orderCode}&status=aprovado`,
+            pending: `${storeUrl}/?pedido=${orderCode}&status=pendente`,
+            failure: `${storeUrl}/?pedido=${orderCode}&status=falhou`,
+          },
+          auto_return: 'approved',
+          notification_url: `${storeUrl}/api/webhooks/mercadopago`,
+        }),
+      });
+      const data = await resp.json();
+      if (resp.ok && data?.init_point) {
+        return {
+          mode: 'mercadopago_card',
+          mp_payment_id: String(data.id),
+          checkout_url: data.init_point,
+          pix_code: '',
+          qr_code_base64: '',
+          pix_recipient: settings.store_name || 'TemDeTudo',
+          status: 'pending',
+        };
+      }
+    } catch {
+      // fallback abaixo
+    }
+  }
+
   // 2. Pix Direto Oficial BACEN (QR Code + Copia e Cola na chave configurada)
   if (directPixKey && paymentMethod === 'pix') {
     const pixCode = buildBacenPixPayload({

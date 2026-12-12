@@ -465,7 +465,17 @@ async function submitOrder(e) {
     const box = document.getElementById('orderConfirmation');
     box.style.display = 'block';
 
-    if (data.payment_method === 'pix' && data.payment_status !== 'pago') {
+    if (data.payment_mode === 'mercadopago_card' && data.checkout_url) {
+      box.innerHTML = `
+        <div class="pix-box">
+          <h3>💳 Pedido ${data.order_code} pronto para pagamento no Cartão!</h3>
+          <p style="margin:8px 0;">Total: <strong>${fmtBRL(data.total)}</strong> em até <strong>12x no Cartão</strong> via ambiente seguro do Mercado Pago.</p>
+          <a class="btn btn-accent" style="display:inline-flex; margin-top:10px; padding:14px 24px; font-size:15px;" href="${data.checkout_url}">
+            🔒 Pagar Agora com Cartão no Mercado Pago →
+          </a>
+        </div>
+      `;
+    } else if (data.payment_method === 'pix' && data.payment_status !== 'pago') {
       const modeLabel =
         data.payment_mode === 'mercadopago'
           ? 'Mercado Pago'

@@ -231,6 +231,7 @@ app.post('/api/orders', async (req, res) => {
       payment_status: isPaidNow ? 'pago' : 'aguardando_pagamento',
       pix_code: payment.pix_code,
       qr_code_base64: payment.qr_code_base64,
+      checkout_url: payment.checkout_url || '',
       pix_recipient: payment.pix_recipient || settings.pix_merchant_name || settings.store_name,
       pix_key_display: payment.pix_key_display || settings.pix_key || '',
       store_whatsapp: settings.store_whatsapp || '',
@@ -277,13 +278,32 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
-// Webhook real Mercado Pago
+// Webhook real Mercado Pago (aprova Pix e Cartão de Crédito 24h e dispara Robô 3 + CJ Wallet!)
 app.post('/api/webhooks/mercadopago', async (req, res) => {
   try {
     const paymentId = req.body?.data?.id || req.query['data.id'];
     if (paymentId) {
-      const order = db.prepare('SELECT * FROM orders WHERE mp_payment_id = ?').get(String(paymentId));
-      if (order && order.payment_status !== 'pago') {
+      const settings = getSettings();
+      const mpToken = (settings.mp_access_token || process.env.MERCADOPAGO_ACCESS_TOKEN || '').trim();
+      let order = db.prepare('SELECT * FROM orders WHERE mp_payment_id = ?').get(String(paymentId));
+      let isApproved = true;
+
+      if (mpToken) {
+        try {
+          const pr = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
+            headers: { Authorization: `Bearer ${mpToken}` },
+          });
+          if (pr.ok) {
+            const pData = await pr.json();
+            isApproved = pData.status === 'approved';
+            if (!order && pData.external_reference) {
+              order = db.prepare('SELECT * FROM orders WHERE order_code = ?').get(String(pData.external_reference));
+            }
+          }
+        } catch {}
+      }
+
+      if (order && isApproved && order.payment_status !== 'pago') {
         await runAutoFulfillment(order.id);
       }
     }

@@ -297,9 +297,9 @@ Regra: aprove APENAS se o produto tiver apelo de venda real no Brasil e competit
     } catch {}
   }
 
-  // Fallback seguro caso Gemini esteja em cooldown: só aprova itens leves e acessíveis (custo <= R$ 85)
-  if (costCjBrl > 85) {
-    return { approved: false, reason: 'Custo acima do teto automático sem validação de mercado' };
+  // Fallback seguro caso Gemini esteja indisponível: NÃO aprova itens acima de R$ 35 sem validação real de mercado!
+  if (costCjBrl > 35) {
+    return { approved: false, reason: 'Aguardando validação real de mercado (não aprova item caro no escuro)' };
   }
   return {
     approved: true,
@@ -327,61 +327,13 @@ async function translateAndEnrichProduct(rawTitleEn, materialEn, weightG, photos
   // Sempre traduz para português imediatamente via Google Tradutor (rápido e sem limite Gemini!)
   const ptTitleFast = (await googleTranslateEnToPt(fallbackTitle)).slice(0, 92);
 
-  if (!geminiKey) {
-    return {
-      title: ptTitleFast,
-      short_description: `${ptTitleFast} — Produto real com ${photosCount} fotos de vários ângulos e envio rastreado.`,
-      description_html: `<p><strong>${ptTitleFast}</strong></p><p>Confira todas as <strong>${photosCount} fotos reais</strong> acima para ver detalhes e ângulos exatos do produto enviado.</p><ul><li>Material: ${cleanMat}</li><li>Peso: ${weightG ? `${weightG} g` : 'Padrão fabricante'}</li><li>Envio com rastreio e garantia de 90 dias</li></ul>`,
-      material: cleanMat,
-      whats_in_box: `1x ${ptTitleFast}\n1x Embalagem reforçada para envio seguro`,
-    };
-  }
-
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`;
-    const prompt = `Você é um redator profissional de e-commerce no Brasil. Com base neste produto REAL da CJ Dropshipping:
-Título: "${ptTitleFast}"
-Material: "${cleanMat}"
-Peso: "${weightG || 'não informado'} g"
-
-Responda APENAS um JSON válido (sem markdown) com:
-{
-  "title": "Título comercial natural em português do Brasil, fiel ao produto real (máx 78 chars)",
-  "short_description": "Resumo persuasivo e honesto em português (1 frase)",
-  "bullets": ["Benefício real 1", "Benefício real 2", "Benefício real 3"],
-  "whats_in_box": "1x Nome do produto\\n1x Acessórios padrão do fabricante"
-}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-    });
-    const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const match = text.match(/\{[\s\S]*\}/);
-    if (match) {
-      const parsed = JSON.parse(match[0]);
-      const title = String(parsed.title || ptTitleFast).slice(0, 90);
-      const shortDesc = String(parsed.short_description || title);
-      const bullets = Array.isArray(parsed.bullets) && parsed.bullets.length ? parsed.bullets : ['Produto 100% real com fotos originais', 'Envio com código de rastreio', 'Garantia de 90 dias'];
-      return {
-        title,
-        short_description: shortDesc,
-        description_html: `<p><strong>${title}</strong></p><p>${shortDesc}</p><ul>${bullets.map((b) => `<li>${b}</li>`).join('')}<li>Garantia de 90 dias + código de rastreio completo</li></ul>`,
-        material: cleanMat,
-        whats_in_box: String(parsed.whats_in_box || `1x ${title}\n1x Embalagem protetora`),
-      };
-    }
-  } catch {
-    // fallback abaixo já usa o título traduzido pelo Google Tradutor!
-  }
-
+  // Usa 100% Google Tradutor para tradução rápida (economiza 100% da cota do Gemini para auditoria real de preços!)
   return {
     title: ptTitleFast,
     short_description: `${ptTitleFast} — Produto real com ${photosCount} fotos de vários ângulos e envio rastreado.`,
-    description_html: `<p><strong>${ptTitleFast}</strong></p><p>Confira todas as <strong>${photosCount} fotos reais</strong> acima.</p><ul><li>Material: ${cleanMat}</li><li>Garantia de 90 dias + Rastreio</li></ul>`,
+    description_html: `<p><strong>${ptTitleFast}</strong></p><p>Confira todas as <strong>${photosCount} fotos reais</strong> acima para ver detalhes e ângulos exatos do produto enviado.</p><ul><li>Material: ${cleanMat}</li><li>Peso: ${weightG ? `${weightG} g` : 'Padrão fabricante'}</li><li>Envio com código de rastreio e garantia de 90 dias</li></ul>`,
     material: cleanMat,
-    whats_in_box: `1x ${ptTitleFast}\n1x Embalagem reforçada`,
+    whats_in_box: `1x ${ptTitleFast}\n1x Embalagem reforçada para envio seguro`,
   };
 }
 

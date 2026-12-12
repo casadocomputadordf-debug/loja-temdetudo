@@ -158,6 +158,28 @@ function renderProducts() {
     .join('');
 }
 
+function translateVariantLabel(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return 'Padrão';
+  const map = [
+    [/\blight blue\b/gi, 'Azul Claro'], [/\bdark blue\b/gi, 'Azul Escuro'], [/\bnavy blue\b|\bnavy\b/gi, 'Azul Marinho'],
+    [/\bsky blue\b/gi, 'Azul Celeste'], [/\broyal blue\b/gi, 'Azul Royal'], [/\blight green\b/gi, 'Verde Claro'],
+    [/\bdark green\b/gi, 'Verde Escuro'], [/\barmy green\b/gi, 'Verde Militar'], [/\blight gray\b|\blight grey\b/gi, 'Cinza Claro'],
+    [/\bdark gray\b|\bdark grey\b/gi, 'Cinza Escuro'], [/\brose gold\b/gi, 'Ouro Rosé'], [/\bhot pink\b/gi, 'Rosa Pink'],
+    [/\blight pink\b/gi, 'Rosa Claro'], [/\boff white\b/gi, 'Off-White'], [/\bblack\b/gi, 'Preto'], [/\bwhite\b/gi, 'Branco'],
+    [/\bpink\b/gi, 'Rosa'], [/\bblue\b/gi, 'Azul'], [/\bred\b/gi, 'Vermelho'], [/\bgray\b|\bgrey\b/gi, 'Cinza'],
+    [/\byellow\b/gi, 'Amarelo'], [/\bgreen\b/gi, 'Verde'], [/\bpurple\b/gi, 'Roxo'], [/\bbrown\b/gi, 'Marrom'],
+    [/\borange\b/gi, 'Laranja'], [/\bbeige\b/gi, 'Bege'], [/\bgold\b|\bgolden\b/gi, 'Dourado'], [/\bsilver\b/gi, 'Prata'],
+    [/\bkhaki\b/gi, 'Cáqui'], [/\bcoffee\b/gi, 'Café'], [/\bcyan\b/gi, 'Ciano'], [/\btransparent\b|\bclear\b/gi, 'Transparente'],
+    [/\bcolorful\b|\bmulticolor\b/gi, 'Colorido'], [/\brandom\b/gi, 'Sortido'], [/\bsmall\b/gi, 'Pequeno'],
+    [/\bmedium\b/gi, 'Médio'], [/\blarge\b/gi, 'Grande'], [/\bpiece\b|\bpcs\b/gi, 'Un.'], [/\bset\b/gi, 'Kit'],
+    [/\bstyle\b/gi, 'Modelo'], [/\btype\b/gi, 'Tipo'], [/\bcolor\b/gi, 'Cor'], [/\bsize\b/gi, 'Tam.'],
+    [/\bdenim\b|\bjeans\b/gi, 'Jeans'], [/\bleopard\b/gi, 'Oncinha'], [/\bcamo\b|\bcamouflage\b/gi, 'Camuflado'],
+  ];
+  for (const [rx, rep] of map) s = s.replace(rx, rep);
+  return s;
+}
+
 let selectedModalVariant = null;
 
 function selectVariant(idx, btnEl, imgUrl, name, vid) {
@@ -199,6 +221,7 @@ function openProduct(id) {
 
   let variants = [];
   try { variants = JSON.parse(p.variants_json || '[]'); } catch {}
+  variants = variants.map((v) => ({ ...v, name: translateVariantLabel(v.name) }));
   selectedModalVariant = variants.length > 0
     ? { name: variants[0].name, vid: variants[0].vid, image: variants[0].image || gallery[0] }
     : { name: 'Padrão', vid: p.cj_vid || '', image: gallery[0] };

@@ -99,6 +99,18 @@ db.exec(`
   );
 `);
 
+// Garante colunas extras para galeria multi-ângulos e especificações técnicas reais
+const prodCols = db.prepare("PRAGMA table_info(products)").all().map((c) => c.name);
+if (!prodCols.includes('gallery_json')) {
+  db.exec("ALTER TABLE products ADD COLUMN gallery_json TEXT DEFAULT '[]'");
+}
+if (!prodCols.includes('specs_json')) {
+  db.exec("ALTER TABLE products ADD COLUMN specs_json TEXT DEFAULT '{}'");
+}
+if (!prodCols.includes('whats_in_box')) {
+  db.exec("ALTER TABLE products ADD COLUMN whats_in_box TEXT DEFAULT ''");
+}
+
 // Default settings
 const defaultSettings = {
   store_name: 'TemDeTudo',

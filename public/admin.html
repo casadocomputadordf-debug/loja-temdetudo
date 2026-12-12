@@ -140,7 +140,11 @@
       <section id="tab-products" class="tab">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
           <h1>Catálogo de Produtos</h1>
-          <button class="btn btn-primary" onclick="runRobot('trend-hunter', null)">+ Caçar Novos com IA</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-accent" onclick="openRealProductModal(null)">➕ Cadastrar Produto Real (Multi-Fotos)</button>
+            <button class="btn btn-outline" onclick="pauseGenericProducts()">🚫 Pausar Fotos Genéricas</button>
+            <button class="btn btn-primary" onclick="runRobot('trend-hunter', null)">+ Caçar Novos com IA</button>
+          </div>
         </div>
         <div class="panel" style="overflow-x:auto;">
           <table>
@@ -149,6 +153,60 @@
           </table>
         </div>
       </section>
+
+      <!-- MODAL PRODUTO REAL (MULTI-ÂNGULOS + ESPECIFICAÇÕES REAIS) -->
+      <div class="overlay" id="realProdModal" onclick="if(event.target===this) document.getElementById('realProdModal').classList.remove('open')">
+        <div class="modal" style="max-width:760px;">
+          <div class="modal-header">
+            <h3 id="realProdModalTitle">➕ Cadastrar Produto Real do Fornecedor</h3>
+            <button class="close-btn" onclick="document.getElementById('realProdModal').classList.remove('open')">×</button>
+          </div>
+          <div class="modal-body">
+            <div style="background:#eef2ff; border:1px solid #c7d2fe; border-radius:10px; padding:12px; margin-bottom:14px;">
+              <label style="font-size:12px; font-weight:700; color:#3730a3; display:block; margin-bottom:6px;">🔗 Importar fotos reais direto do link do fornecedor (Mercado Livre, AliExpress, Shopee, CJ)</label>
+              <div style="display:flex; gap:8px;">
+                <input id="importUrlInput" placeholder="Cole a URL do anúncio real do fornecedor..." style="flex:1; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px;" />
+                <button type="button" class="btn btn-primary" onclick="extractFromUrl()">🔍 Extrair</button>
+              </div>
+            </div>
+
+            <form id="realProdForm" onsubmit="saveRealProduct(event)">
+              <input type="hidden" name="id" id="rpId" />
+              <div class="form-grid">
+                <div class="form-group full"><label>Título exato do produto</label><input required name="title" id="rpTitle" /></div>
+                <div class="form-group">
+                  <label>Categoria</label>
+                  <select name="category" id="rpCategory">
+                    <option>Tech & Gadgets</option><option>Casa & Decoração</option><option>Cozinha</option>
+                    <option>Beleza & Cuidados</option><option>Saúde & Fitness</option><option>Automotivo</option>
+                    <option>Pet Shop</option><option>Moda & Acessórios</option><option>Infantil & Presentes</option>
+                  </select>
+                </div>
+                <div class="form-group"><label>Link real do Fornecedor (para você comprar quando vender)</label><input name="supplier_url" id="rpSupplierUrl" placeholder="https://..." /></div>
+                <div class="form-group"><label>Custo no Fornecedor (R$)</label><input required type="number" step="0.01" name="cost_price" id="rpCost" /></div>
+                <div class="form-group"><label>Preço de Venda na Loja (R$)</label><input required type="number" step="0.01" name="price" id="rpPrice" /></div>
+                <div class="form-group full">
+                  <label>URLs das Fotos Reais do Produto — vários ângulos (1 link por linha; a 1ª é a capa)</label>
+                  <textarea required name="gallery_text" id="rpGallery" rows="4" style="padding:10px; border:1px solid var(--border); border-radius:10px; font-family:monospace; font-size:12px;" placeholder="https://foto-frente.jpg&#10;https://foto-lado.jpg&#10;https://foto-detalhe.jpg&#10;https://foto-em-uso.jpg"></textarea>
+                </div>
+                <div class="form-group full">
+                  <label>Descrição real do produto</label>
+                  <textarea name="short_description" id="rpDesc" rows="3" style="padding:10px; border:1px solid var(--border); border-radius:10px;"></textarea>
+                </div>
+                <div class="form-group">
+                  <label>Especificações Técnicas Reais (1 por linha: Campo: Valor)</label>
+                  <textarea name="specs_text" id="rpSpecs" rows="5" style="padding:10px; border:1px solid var(--border); border-radius:10px; font-size:12px;" placeholder="Material: Aço Inox 304&#10;Voltagem: Bivolt USB&#10;Dimensões: 20 x 15 x 10 cm&#10;Peso: 420g"></textarea>
+                </div>
+                <div class="form-group">
+                  <label>O que vem na caixa (Conteúdo da embalagem)</label>
+                  <textarea name="whats_in_box" id="rpBox" rows="5" style="padding:10px; border:1px solid var(--border); border-radius:10px; font-size:12px;" placeholder="1x Produto principal&#10;1x Cabo USB-C&#10;1x Manual em português"></textarea>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-accent" style="width:100%; margin-top:16px; padding:13px;">💾 Salvar Produto Real na Loja</button>
+            </form>
+          </div>
+        </div>
+      </div>
 
       <!-- TAB 3: ORDERS -->
       <section id="tab-orders" class="tab">

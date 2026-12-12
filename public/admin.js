@@ -126,7 +126,7 @@ async function refreshAll() {
             </td>
             <td><span class="pill ${p.active ? 'pill-ok' : 'pill-warn'}">${p.active ? 'Ativo' : 'Rascunho'}</span></td>
             <td>
-              <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="editProductPrompt(${p.id})">✏️ Editar Foto/Preço</button>
+              <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="openRealProductModal(${p.id})">✏️ Fotos & Ficha</button>
               <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="toggleProduct(${p.id}, ${p.active ? 0 : 1})">${p.active ? 'Pausar' : 'Publicar'}</button>
               <button class="btn btn-outline" style="padding:5px 9px; font-size:12px; color:var(--danger);" onclick="deleteProduct(${p.id})">Excluir</button>
             </td>
@@ -208,17 +208,97 @@ async function runRobot(endpoint, btnId) {
 
 let lastOverviewProducts = [];
 
-async function editProductPrompt(id) {
-  const p = lastOverviewProducts.find((x) => x.id === id);
-  if (!p) return;
-  const newImg = prompt('Cole a URL da nova foto do produto (ou mantenha a atual):', p.image_url);
-  if (newImg === null) return;
-  const newPrice = prompt('Novo preço de venda (R$):', String(p.price));
-  if (newPrice === null) return;
-  await api(`/api/admin/products/${id}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ image_url: newImg.trim() || p.image_url, price: Number(newPrice) || p.price }),
+function openRealProductModal(id) {
+  const modal = document.getElementById('realProdModal');
+  const form = document.getElementById('realProdForm');
+  form.reset();
+  document.getElementById('importUrlInput').value = '';
+
+  if (id) {
+    const p = lastOverviewProducts.find((x) => x.id === id);
+    if (!p) return;
+    document.getElementById('realProdModalTitle').textContent = '✏️ Editar Fotos Reais & Ficha Técnica';
+    document.getElementById('rpId').value = p.id;
+    document.getElementById('rpTitle').value = p.title;
+    document.getElementById('rpCategory').value = p.category;
+    document.getElementById('rpSupplierUrl').value = p.supplier_url || '';
+    document.getElementById('rpCost').value = p.cost_price;
+    document.getElementById('rpPrice').value = p.price;
+    document.getElementById('rpDesc').value = p.short_description || '';
+    document.getElementById('rpBox').value = p.whats_in_box || '';
+
+    let gal = [];
+    try { gal = JSON.parse(p.gallery_json || '[]'); } catch {}
+    if (!gal.length && p.image_url) gal = [p.image_url];
+    document.getElementById('rpGallery').value = gal.join('\n');
+
+    let specs = {};
+    try { specs = JSON.parse(p.specs_json || '{}'); } catch {}
+    document.getElementById('rpSpecs').value = Object.entries(specs).map(([k, v]) => `${k}: ${v}`).join('\n');
+  } else {
+    document.getElementById('realProdModalTitle').textContent = '➕ Cadastrar Produto Real do Fornecedor';
+    document.getElementById('rpId').value = '';
+  }
+  modal.classList.add('open');
+}
+
+async function extractFromUrl() {
+  const url = document.getElementById('importUrlInput').value.trim();
+  if (!url) return alert('Cole a URL do anúncio do fornecedor primeiro.');
+  try {
+    const data = await api('/api/admin/products/import-url', { method: 'POST', body: JSON.stringify({ url }) });
+    if (data.title && !document.getElementById('rpTitle').value) document.getElementById('rpTitle').value = data.title;
+    if (data.short_description && !document.getElementById('rpDesc').value) document.getElementById('rpDesc').value = data.short_description;
+    if (data.supplier_url) document.getElementById('rpSupplierUrl').value = data.supplier_url;
+    if (data.images && data.images.length > 0) {
+      document.getElementById('rpGallery').value = data.images.join('\n');
+      alert(`✅ ${data.images.length} foto(s) real(is) extraída(s)! Confira os dados e salve.`);
+    } else {
+      alert('O site do fornecedor bloqueou a leitura automática das fotos. Clique com o botão direito nas fotos reais do anúncio -> "Copiar endereço da imagem" e cole aqui (1 por linha).');
+    }
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+async function saveRealProduct(e) {
+  e.preventDefault();
+  const id = document.getElementById('rpId').value;
+  const gallery = document.getElementById('rpGallery').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const specs = {};
+  document.getElementById('rpSpecs').value.split(/\r?\n/).forEach((line) => {
+    const idx = line.indexOf(':');
+    if (idx > 0) specs[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
   });
+  const shortDesc = document.getElementById('rpDesc').value.trim();
+  const payload = {
+    title: document.getElementById('rpTitle').value.trim(),
+    category: document.getElementById('rpCategory').value,
+    supplier_url: document.getElementById('rpSupplierUrl').value.trim(),
+    cost_price: Number(document.getElementById('rpCost').value),
+    price: Number(document.getElementById('rpPrice').value),
+    image_url: gallery[0],
+    gallery,
+    specs,
+    whats_in_box: document.getElementById('rpBox').value.trim(),
+    short_description: shortDesc,
+    description_html: `<p>${shortDesc.replace(/\n/g, '<br>')}</p>`,
+    active: true,
+  };
+
+  if (id) {
+    await api(`/api/admin/products/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+  } else {
+    await api('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) });
+  }
+  document.getElementById('realProdModal').classList.remove('open');
+  refreshAll();
+}
+
+async function pauseGenericProducts() {
+  if (!confirm('Pausar todos os produtos que ainda estão com fotos genéricas (Unsplash), deixando ativos apenas os produtos com fotos reais?')) return;
+  const res = await api('/api/admin/products/pause-generic', { method: 'POST', body: '{}' });
+  alert(`✅ ${res.paused} produto(s) com foto genérica foram pausados.`);
   refreshAll();
 }
 

@@ -382,22 +382,143 @@ app.post('/api/admin/robots/recovery', requireAdmin, async (req, res) => {
   }
 });
 
+// Importador de produto real por URL (extrai fotos reais e dados públicos da página do fornecedor quando disponível)
+app.post('/api/admin/products/import-url', requireAdmin, async (req, res) => {
+  try {
+    const { url } = req.body || {};
+    if (!url || !/^https?:\/\//i.test(url)) {
+      return res.status(400).json({ error: 'Informe uma URL válida (http:// ou https://).' });
+    }
+    const resp = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept-Language': 'pt-BR,pt;q=0.9',
+      },
+    });
+    const html = await resp.text();
+    const titleMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || html.match(/<title>([^<]+)<\/title>/i);
+    const descMatch = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i) || html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i);
+    const ogImages = [...html.matchAll(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/gi)].map((m) => m[1]);
+    const jsonLdImages = [...html.matchAll(/"image"\s*:\s*\[\s*([^\]]+)\]/gi)].flatMap((m) =>
+      [...m[1].matchAll(/"(https?:\/\/[^"]+)"/g)].map((x) => x[1])
+    );
+    const allImages = [...new Set([...ogImages, ...jsonLdImages])].slice(0, 8);
+
+    res.json({
+      title: titleMatch ? titleMatch[1].trim() : '',
+      short_description: descMatch ? descMatch[1].trim() : '',
+      images: allImages,
+      supplier_url: url,
+    });
+  } catch (err) {
+    res.status(500).json({ error: `Não foi possível ler automaticamente esta URL (${err.message}). Você pode colar os links das fotos reais manualmente no editor.` });
+  }
+});
+
+// Criar produto real manualmente com galeria multi-ângulos e especificações técnicas reais
+app.post('/api/admin/products', requireAdmin, (req, res) => {
+  try {
+    const {
+      title,
+      category,
+      short_description,
+      description_html,
+      image_url,
+      gallery,
+      specs,
+      whats_in_box,
+      cost_price,
+      price,
+      compare_at_price,
+      supplier_name,
+      supplier_url,
+      badge,
+      active,
+    } = req.body || {};
+
+    if (!title || !image_url || !price) {
+      return res.status(400).json({ error: 'Título, foto principal real e preço de venda são obrigatórios.' });
+    }
+
+    const slug =
+      String(title)
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)+/g, '')
+        .slice(0, 55) +
+      '-' +
+      Date.now().toString().slice(-4);
+
+    const galleryArr = Array.isArray(gallery) ? gallery.filter(Boolean) : [];
+    if (!galleryArr.includes(image_url)) galleryArr.unshift(image_url);
+
+    const salePrice = Number(price);
+    const cost = Number(cost_price) || Number((salePrice / 2.8).toFixed(2));
+    const compare = Number(compare_at_price) || Number((salePrice * 1.4).toFixed(2));
+
+    const result = db
+      .prepare(`
+        INSERT INTO products (
+          slug, title, category, short_description, description_html, image_url,
+          gallery_json, specs_json, whats_in_box,
+          cost_price, price, compare_at_price, supplier_name, supplier_url,
+          badge, active, source
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'produto_real')
+      `)
+      .run(
+        slug,
+        title.trim(),
+        category || 'Tech & Gadgets',
+        short_description || title.trim(),
+        description_html || `<p>${short_description || title.trim()}</p>`,
+        image_url.trim(),
+        JSON.stringify(galleryArr),
+        JSON.stringify(specs || {}),
+        whats_in_box || '',
+        cost,
+        salePrice,
+        compare,
+        supplier_name || 'Fornecedor Verificado',
+        supplier_url || '',
+        badge || 'Produto Real',
+        active !== false ? 1 : 0
+      );
+
+    res.json({ ok: true, id: Number(result.lastInsertRowid) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Pausar todos os produtos que ainda estão com fotos genéricas do Unsplash
+app.post('/api/admin/products/pause-generic', requireAdmin, (req, res) => {
+  const r = db.prepare("UPDATE products SET active = 0 WHERE image_url LIKE '%images.unsplash.com%'").run();
+  res.json({ ok: true, paused: r.changes });
+});
+
 app.patch('/api/admin/products/:id', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
-  const { active, price, title, image_url, short_description, description_html } = req.body || {};
+  const { active, price, title, image_url, short_description, description_html, gallery, specs, whats_in_box, supplier_url, cost_price } = req.body || {};
   const existing = db.prepare('SELECT * FROM products WHERE id = ?').get(id);
   if (!existing) return res.status(404).json({ error: 'Produto não encontrado.' });
 
   const newActive = active !== undefined ? (active ? 1 : 0) : existing.active;
   const newPrice = price !== undefined ? Number(price) : existing.price;
+  const newCost = cost_price !== undefined ? Number(cost_price) : existing.cost_price;
   const newTitle = title !== undefined ? String(title) : existing.title;
   const newImg = image_url !== undefined ? String(image_url) : existing.image_url;
   const newShort = short_description !== undefined ? String(short_description) : existing.short_description;
   const newHtml = description_html !== undefined ? String(description_html) : existing.description_html;
+  const newGallery = gallery !== undefined ? JSON.stringify(gallery) : existing.gallery_json;
+  const newSpecs = specs !== undefined ? JSON.stringify(specs) : existing.specs_json;
+  const newBox = whats_in_box !== undefined ? String(whats_in_box) : existing.whats_in_box;
+  const newSupUrl = supplier_url !== undefined ? String(supplier_url) : existing.supplier_url;
 
   db.prepare(
-    'UPDATE products SET active = ?, price = ?, title = ?, image_url = ?, short_description = ?, description_html = ? WHERE id = ?'
-  ).run(newActive, newPrice, newTitle, newImg, newShort, newHtml, id);
+    'UPDATE products SET active = ?, price = ?, cost_price = ?, title = ?, image_url = ?, short_description = ?, description_html = ?, gallery_json = ?, specs_json = ?, whats_in_box = ?, supplier_url = ? WHERE id = ?'
+  ).run(newActive, newPrice, newCost, newTitle, newImg, newShort, newHtml, newGallery, newSpecs, newBox, newSupUrl, id);
   res.json({ ok: true });
 });
 

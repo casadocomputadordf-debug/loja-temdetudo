@@ -135,17 +135,56 @@ function renderProducts() {
     .join('');
 }
 
+function switchProductPhoto(url, thumbEl) {
+  const main = document.getElementById('pmMainImg');
+  if (main) main.src = url;
+  document.querySelectorAll('.pm-thumb').forEach((el) => (el.style.borderColor = 'var(--border)'));
+  if (thumbEl) thumbEl.style.borderColor = 'var(--primary)';
+}
+
 function openProduct(id) {
   const p = allProducts.find((x) => x.id === id);
   if (!p) return;
   trackPixelEvent('ViewContent', { content_name: p.title, value: p.price, currency: 'BRL' });
   const pixPrice = p.price * (1 - storeConfig.pix_discount_percent / 100);
   const discount = Math.max(5, Math.round((1 - p.price / p.compare_at_price) * 100));
+
+  let gallery = [];
+  try { gallery = JSON.parse(p.gallery_json || '[]'); } catch {}
+  if (!Array.isArray(gallery) || gallery.length === 0) gallery = [p.image_url];
+  else if (!gallery.includes(p.image_url)) gallery.unshift(p.image_url);
+
+  let specs = {};
+  try { specs = JSON.parse(p.specs_json || '{}'); } catch {}
+  const specEntries = Object.entries(specs).filter(([k, v]) => k && v);
+  const specsRows =
+    specEntries.length > 0
+      ? specEntries
+          .map(
+            ([k, v]) =>
+              `<tr><td style="padding:5px 0; color:var(--muted); border-bottom:1px solid #e2e8f0;">${k}</td><td style="padding:5px 0; font-weight:600; text-align:right; border-bottom:1px solid #e2e8f0;">${v}</td></tr>`
+          )
+          .join('')
+      : `<tr><td style="padding:5px 0; color:var(--muted);">Categoria</td><td style="padding:5px 0; font-weight:600; text-align:right;">${p.category}</td></tr>`;
+
+  const thumbsHtml =
+    gallery.length > 1
+      ? `<div style="display:flex; gap:8px; justify-content:center; margin-top:10px; flex-wrap:wrap;">
+          ${gallery
+            .map(
+              (url, idx) =>
+                `<img class="pm-thumb" src="${url}" onclick="switchProductPhoto('${url.replace(/'/g, "\\'")}', this)" style="width:58px; height:58px; object-fit:cover; border-radius:8px; cursor:pointer; border:2px solid ${idx === 0 ? 'var(--primary)' : 'var(--border)'}; background:#fff;" />`
+            )
+            .join('')}
+        </div>`
+      : '';
+
   document.getElementById('pmTitle').textContent = p.title;
   document.getElementById('pmBody').innerHTML = `
     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px,1fr)); gap:22px; align-items:start;">
       <div style="background:#f8fafc; border:1px solid var(--border); border-radius:16px; padding:12px; text-align:center;">
-        <img src="${p.image_url}" alt="${p.title}" style="width:100%; border-radius:12px; object-fit:contain; max-height:340px; background:#fff;" />
+        <img id="pmMainImg" src="${gallery[0]}" alt="${p.title}" style="width:100%; border-radius:12px; object-fit:contain; max-height:340px; background:#fff;" />
+        ${thumbsHtml}
         <div style="display:flex; justify-content:center; gap:8px; margin-top:10px; flex-wrap:wrap; font-size:11px; color:var(--muted); font-weight:600;">
           <span>✅ Em estoque</span>
           <span>• 🚚 Rastreio completo</span>
@@ -171,13 +210,15 @@ function openProduct(id) {
           <div style="font-size:13px; color:#334155; line-height:1.6;">${p.description_html}</div>
         </div>
 
+        ${p.whats_in_box ? `<div style="background:#f8fafc; border:1px solid var(--border); border-radius:12px; padding:14px; margin-top:10px;"><h4 style="font-size:13px; margin-bottom:6px;">📦 O que vem na embalagem</h4><div style="font-size:13px; color:#334155; white-space:pre-wrap;">${p.whats_in_box}</div></div>` : ''}
+
         <div style="background:#f8fafc; border:1px solid var(--border); border-radius:12px; padding:14px; margin-top:10px;">
-          <h4 style="font-size:13px; margin-bottom:8px; color:var(--text);">⚙️ Ficha Técnica & Garantias</h4>
+          <h4 style="font-size:13px; margin-bottom:8px; color:var(--text);">⚙️ Especificações Técnicas & Garantias</h4>
           <table style="width:100%; font-size:12px; border-collapse:collapse;">
-            <tr><td style="padding:4px 0; color:var(--muted);">Categoria</td><td style="padding:4px 0; font-weight:600; text-align:right;">${p.category}</td></tr>
-            <tr><td style="padding:4px 0; color:var(--muted);">Garantia</td><td style="padding:4px 0; font-weight:600; text-align:right;">90 dias contra defeitos</td></tr>
-            <tr><td style="padding:4px 0; color:var(--muted);">Troca / Devolução</td><td style="padding:4px 0; font-weight:600; text-align:right;">Grátis em até 7 dias</td></tr>
-            <tr><td style="padding:4px 0; color:var(--muted);">Envio</td><td style="padding:4px 0; font-weight:600; text-align:right;">Todo Brasil com Rastreio</td></tr>
+            ${specsRows}
+            <tr><td style="padding:5px 0; color:var(--muted);">Garantia</td><td style="padding:5px 0; font-weight:600; text-align:right;">90 dias contra defeitos</td></tr>
+            <tr><td style="padding:5px 0; color:var(--muted);">Troca / Devolução</td><td style="padding:5px 0; font-weight:600; text-align:right;">Grátis em até 7 dias</td></tr>
+            <tr><td style="padding:5px 0; color:var(--muted);">Envio</td><td style="padding:5px 0; font-weight:600; text-align:right;">Todo Brasil com Rastreio</td></tr>
           </table>
         </div>
       </div>

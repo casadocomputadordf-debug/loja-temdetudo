@@ -372,37 +372,61 @@ async function createAndPayCjOrder(order, items) {
   return { paid: true, cjOrderId };
 }
 
-// AGENTE 6: Caçador de Achadinhos Virais Baratos (custo até $9 USD -> venda R$ 39 a R$ 139, compra por impulso!)
-async function runCheapViralCjAgent() {
-  await getCjAccessToken();
-  const viralCheapPool = [
+// Gera novas buscas de tendências virais automaticamente usando Gemini (nunca fica preso em lista fixa!)
+async function discoverDynamicKeywords(mode, geminiKey) {
+  const fallbackCheap = [
     { keyword: 'led night light sensor', category: 'Casa & Decoração' },
     { keyword: 'kitchen vegetable cutter', category: 'Cozinha' },
-    { keyword: 'mini fan usb portable', category: 'Tech & Gadgets' },
     { keyword: 'pet hair remover roller', category: 'Pet Shop' },
-    { keyword: 'silicone ice cube tray', category: 'Cozinha' },
-    { keyword: 'magnetic cable organizer', category: 'Tech & Gadgets' },
     { keyword: 'facial massage roller', category: 'Beleza & Cuidados' },
-    { keyword: 'car interior cleaning gel', category: 'Automotivo' },
-    { keyword: 'resistance bands fitness', category: 'Saúde & Fitness' },
-    { keyword: 'keychain flashlight mini', category: 'Tech & Gadgets' },
-    { keyword: 'makeup brush cleaner', category: 'Beleza & Cuidados' },
-    { keyword: 'collapsible silicone bottle', category: 'Saúde & Fitness' },
+  ];
+  const fallbackWinners = [
+    { keyword: 'robot vacuum cleaner', category: 'Casa & Decoração' },
+    { keyword: 'tire inflator portable air compressor', category: 'Automotivo' },
+    { keyword: 'electric spin scrubber', category: 'Casa & Decoração' },
+    { keyword: 'smart pet feeder automatic', category: 'Pet Shop' },
   ];
 
-  // Escolhe 4 nichos aleatórios a cada execução para diversificar sempre
-  const shuffled = viralCheapPool.sort(() => Math.random() - 0.5).slice(0, 4);
+  if (!geminiKey) return mode === 'cheap' ? fallbackCheap : fallbackWinners;
+
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const prompt = mode === 'cheap'
+      ? `Sugira 4 buscas curtas em INGLÊS (2-4 palavras) de produtos BARATOS e VIRAIS no TikTok/Shopee/Mercado Livre (custo baixo, compra por impulso) para buscar na CJ Dropshipping hoje. Responda APENAS JSON: [{"keyword":"...","category":"Tech & Gadgets | Casa & Decoração | Cozinha | Beleza & Cuidados | Saúde & Fitness | Automotivo | Pet Shop | Moda & Acessórios | Infantil & Presentes"}]`
+      : `Sugira 4 buscas curtas em INGLÊS (2-4 palavras) de produtos TENDÊNCIA diferenciados de alto valor percebido no Brasil (menos saturados, boa margem) para buscar na CJ Dropshipping hoje. Responda APENAS JSON: [{"keyword":"...","category":"Tech & Gadgets | Casa & Decoração | Cozinha | Beleza & Cuidados | Saúde & Fitness | Automotivo | Pet Shop | Moda & Acessórios | Infantil & Presentes"}]`;
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    });
+    const d = await r.json();
+    const txt = d?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const m = txt.match(/\[[\s\S]*\]/);
+    if (m) {
+      const arr = JSON.parse(m[0]);
+      if (Array.isArray(arr) && arr.length > 0) return arr.slice(0, 4);
+    }
+  } catch {}
+
+  return mode === 'cheap' ? fallbackCheap : fallbackWinners;
+}
+
+// AGENTE 6: Caçador Autônomo de Achadinhos Virais Baratos (Gemini descobre tendências + CJ importa 4+ fotos reais)
+async function runCheapViralCjAgent() {
+  await getCjAccessToken();
+  const settings = getSettings();
+  const dynamicQueries = await discoverDynamicKeywords('cheap', settings.gemini_api_key);
   let totalAdded = 0;
   const details = [];
 
-  for (const q of shuffled) {
+  for (const q of dynamicQueries) {
     try {
       const res = await importFromCj({
         keyword: q.keyword,
-        category: q.category,
+        category: q.category || 'Utilidades',
         limit: 2,
         minUsd: 1,
-        maxUsd: 9.5,
+        maxUsd: 8.5,
         customBadge: '🔥 Achadinho Viral',
       });
       totalAdded += res.imported.length;
@@ -412,42 +436,30 @@ async function runCheapViralCjAgent() {
   }
 
   logAutomation(
-    'Agente 6 (Achadinhos Baratos)',
+    'Agente 6 (Achadinhos Autônomo)',
     'sucesso',
-    `+${totalAdded} achadinho(s) viral(is) barato(s) importado(s) da CJ com 4+ fotos reais e descrição em português.`,
+    `+${totalAdded} achadinho(s) barato(s) descoberto(s) pela IA e importado(s) da CJ com preço competitivo.`,
     details.join(' | ')
   );
   return { totalAdded, details };
 }
 
-// AGENTE 7: Caçador de Tendências & Best-Sellers Alta Margem ($10 a $45 USD -> alto lucro por venda!)
+// AGENTE 7: Caçador Autônomo de Tendências & Novidades (Gemini descobre tendências + CJ importa 4+ fotos reais)
 async function runTrendingWinnersCjAgent() {
   await getCjAccessToken();
-  const winnersPool = [
-    { keyword: 'robot vacuum cleaner', category: 'Casa & Decoração' },
-    { keyword: 'wireless speaker bluetooth led', category: 'Tech & Gadgets' },
-    { keyword: 'tire inflator portable air compressor', category: 'Automotivo' },
-    { keyword: 'electric spin scrubber', category: 'Casa & Decoração' },
-    { keyword: 'ipl hair removal device', category: 'Beleza & Cuidados' },
-    { keyword: 'smart pet feeder automatic', category: 'Pet Shop' },
-    { keyword: 'neck massager electric', category: 'Saúde & Fitness' },
-    { keyword: 'portable espresso coffee maker', category: 'Cozinha' },
-    { keyword: 'mini thermal printer', category: 'Tech & Gadgets' },
-    { keyword: 'galaxy star projector', category: 'Infantil & Presentes' },
-  ];
-
-  const shuffled = winnersPool.sort(() => Math.random() - 0.5).slice(0, 4);
+  const settings = getSettings();
+  const dynamicQueries = await discoverDynamicKeywords('winners', settings.gemini_api_key);
   let totalAdded = 0;
   const details = [];
 
-  for (const q of shuffled) {
+  for (const q of dynamicQueries) {
     try {
       const res = await importFromCj({
         keyword: q.keyword,
-        category: q.category,
+        category: q.category || 'Tech & Gadgets',
         limit: 2,
-        minUsd: 9,
-        maxUsd: 48,
+        minUsd: 8.5,
+        maxUsd: 35,
         customBadge: '🚀 Tendência Viral',
       });
       totalAdded += res.imported.length;
@@ -457,12 +469,33 @@ async function runTrendingWinnersCjAgent() {
   }
 
   logAutomation(
-    'Agente 7 (Tendências Alta Margem)',
+    'Agente 7 (Tendências Autônomo)',
     'sucesso',
-    `+${totalAdded} produto(s) tendência de alta margem importado(s) da CJ com 4+ fotos reais em português.`,
+    `+${totalAdded} novidade(s) tendência descoberta(s) pela IA e importada(s) da CJ com preço competitivo.`,
     details.join(' | ')
   );
   return { totalAdded, details };
+}
+
+// AGENTE 8: Monitor Automático de Preços Competitivos (recalibra tudo para nunca ficar fora do mercado)
+async function runCompetitivePricingSyncAgent() {
+  const products = db.prepare('SELECT * FROM products WHERE active = 1').all();
+  const upd = db.prepare('UPDATE products SET price = ?, compare_at_price = ? WHERE id = ?');
+  let adjusted = 0;
+  for (const p of products) {
+    const target = competitivePriceFromCost(Number(p.cost_price) || 20);
+    const compare = roundPrice(target * 1.4);
+    if (Math.abs(p.price - target) > 0.5) {
+      upd.run(target, compare, p.id);
+      adjusted++;
+    }
+  }
+  logAutomation(
+    'Agente 8 (Monitor Preço Mercado)',
+    'sucesso',
+    `${products.length} produto(s) auditado(s); ${adjusted} preço(s) recalibrado(s) para faixa competitiva (1.55x–1.95x).`
+  );
+  return { audited: products.length, adjusted };
 }
 
 module.exports = {
@@ -472,4 +505,5 @@ module.exports = {
   createAndPayCjOrder,
   runCheapViralCjAgent,
   runTrendingWinnersCjAgent,
+  runCompetitivePricingSyncAgent,
 };

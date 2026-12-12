@@ -741,4 +741,14 @@ app.get('/admin', (req, res) => {
 app.listen(PORT, () => {
   console.log(`\n🚀 Loja TemDeTudo rodando em http://localhost:${PORT}`);
   console.log(`⚙️  Painel Admin & Robôs em http://localhost:${PORT}/admin (senha: ${ADMIN_PASSWORD})\n`);
+
+  // Auto-preenchimento 100% autônomo na inicialização: se a loja subir vazia e tiver CJ_API_KEY, os agentes já caçam produtos reais sozinhos!
+  const s = getSettings();
+  const count = db.prepare('SELECT COUNT(*) as c FROM products WHERE active = 1').get().c;
+  if (count === 0 && (s.cj_api_key || process.env.CJ_API_KEY)) {
+    logAutomation('Sistema Autônomo', 'sucesso', 'Loja iniciada com CJ conectada — disparando Agentes 6, 7 e 8 automaticamente...');
+    runDailyAutomationCycle().catch((err) =>
+      logAutomation('Sistema Autônomo', 'aviso', `Falha no auto-preenchimento inicial: ${err.message}`)
+    );
+  }
 });

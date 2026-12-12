@@ -168,15 +168,20 @@ async function importFromCj({
       'Fotos Reais Disponíveis': `${images.length} ângulos`,
     };
 
-    // Extrai variantes reais (Cor/Modelo) com foto exata + VID exato para nunca enviar cor errada!
+    // Extrai variantes reais (Cor/Modelo/Tamanho) já traduzidas para Padrão Brasil com foto exata + VID exato!
     const rawVariants = Array.isArray(d.variants) ? d.variants.slice(0, 10) : [];
-    const variants = rawVariants
-      .filter((v) => v && v.vid)
-      .map((v, i) => ({
+    const variants = [];
+    for (let i = 0; i < rawVariants.length; i++) {
+      const v = rawVariants[i];
+      if (!v || !v.vid) continue;
+      const rawVarName = String(v.variantKey || v.variantNameEn || `Opção ${i + 1}`).slice(0, 45);
+      const ptVarName = (await googleTranslateEnToPt(rawVarName)).slice(0, 45);
+      variants.push({
         vid: String(v.vid),
-        name: String(v.variantKey || v.variantNameEn || `Opção ${i + 1}`).slice(0, 40),
+        name: ptVarName,
         image: typeof v.variantImage === 'string' && v.variantImage.startsWith('http') ? v.variantImage : images[0],
-      }));
+      });
+    }
 
     // Garante que a 1ª foto de capa corresponda EXATAMENTE à 1ª variante padrão (zero divergência de cor!)
     const primaryVariant = variants[0] || { vid: '', name: 'Padrão', image: images[0] };

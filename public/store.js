@@ -166,18 +166,24 @@ function translateVariantLabel(raw) {
     [/\bsky blue\b/gi, 'Azul Celeste'], [/\broyal blue\b/gi, 'Azul Royal'], [/\blight green\b/gi, 'Verde Claro'],
     [/\bdark green\b/gi, 'Verde Escuro'], [/\barmy green\b/gi, 'Verde Militar'], [/\blight gray\b|\blight grey\b/gi, 'Cinza Claro'],
     [/\bdark gray\b|\bdark grey\b/gi, 'Cinza Escuro'], [/\brose gold\b/gi, 'Ouro Rosé'], [/\bhot pink\b/gi, 'Rosa Pink'],
-    [/\blight pink\b/gi, 'Rosa Claro'], [/\boff white\b/gi, 'Off-White'], [/\bblack\b/gi, 'Preto'], [/\bwhite\b/gi, 'Branco'],
-    [/\bpink\b/gi, 'Rosa'], [/\bblue\b/gi, 'Azul'], [/\bred\b/gi, 'Vermelho'], [/\bgray\b|\bgrey\b/gi, 'Cinza'],
-    [/\byellow\b/gi, 'Amarelo'], [/\bgreen\b/gi, 'Verde'], [/\bpurple\b/gi, 'Roxo'], [/\bbrown\b/gi, 'Marrom'],
-    [/\borange\b/gi, 'Laranja'], [/\bbeige\b/gi, 'Bege'], [/\bgold\b|\bgolden\b/gi, 'Dourado'], [/\bsilver\b/gi, 'Prata'],
-    [/\bkhaki\b/gi, 'Cáqui'], [/\bcoffee\b/gi, 'Café'], [/\bcyan\b/gi, 'Ciano'], [/\btransparent\b|\bclear\b/gi, 'Transparente'],
-    [/\bcolorful\b|\bmulticolor\b/gi, 'Colorido'], [/\brandom\b/gi, 'Sortido'], [/\bsmall\b/gi, 'Pequeno'],
-    [/\bmedium\b/gi, 'Médio'], [/\blarge\b/gi, 'Grande'], [/\bpiece\b|\bpcs\b/gi, 'Un.'], [/\bset\b/gi, 'Kit'],
-    [/\bstyle\b/gi, 'Modelo'], [/\btype\b/gi, 'Tipo'], [/\bcolor\b/gi, 'Cor'], [/\bsize\b/gi, 'Tam.'],
-    [/\bdenim\b|\bjeans\b/gi, 'Jeans'], [/\bleopard\b/gi, 'Oncinha'], [/\bcamo\b|\bcamouflage\b/gi, 'Camuflado'],
+    [/\blight pink\b/gi, 'Rosa Claro'], [/\bwine red\b|\bburgundy\b/gi, 'Vinho'], [/\boff white\b/gi, 'Off-White'],
+    [/\bblack\b/gi, 'Preto'], [/\bwhite\b/gi, 'Branco'], [/\bpink\b/gi, 'Rosa'], [/\bblue\b/gi, 'Azul'],
+    [/\bred\b/gi, 'Vermelho'], [/\bgray\b|\bgrey\b/gi, 'Cinza'], [/\byellow\b/gi, 'Amarelo'], [/\bgreen\b/gi, 'Verde'],
+    [/\bpurple\b/gi, 'Roxo'], [/\bbrown\b/gi, 'Marrom'], [/\borange\b/gi, 'Laranja'], [/\bbeige\b/gi, 'Bege'],
+    [/\bgold\b|\bgolden\b/gi, 'Dourado'], [/\bsilver\b/gi, 'Prata'], [/\bkhaki\b/gi, 'Cáqui'], [/\bcoffee\b/gi, 'Café'],
+    [/\bcream\b|\bivory\b/gi, 'Creme'], [/\bapricot\b/gi, 'Damasco'], [/\bmint\b/gi, 'Menta'], [/\blavender\b/gi, 'Lavanda'],
+    [/\bchampagne\b/gi, 'Champanhe'], [/\bolive\b/gi, 'Oliva'], [/\bteal\b/gi, 'Azul Petróleo'], [/\bcyan\b/gi, 'Ciano'],
+    [/\btransparent\b|\bclear\b/gi, 'Transparente'], [/\bcolorful\b|\bmulticolor\b/gi, 'Colorido'], [/\brandom\b/gi, 'Sortido'],
+    [/\bsmall\b/gi, 'Pequeno (P)'], [/\bmedium\b/gi, 'Médio (M)'], [/\blarge\b/gi, 'Grande (G)'],
+    [/\b3xl\b|\bxxxl\b/gi, 'Tam. XXG'], [/\b2xl\b|\bxxl\b/gi, 'Tam. XG'], [/\bxl\b/gi, 'Tam. GG'],
+    [/\bxs\b/gi, 'Tam. PP'], [/(?:^|[\s\-_/])S(?:$|[\s\-_/])/g, ' Tam. P '], [/(?:^|[\s\-_/])L(?:$|[\s\-_/])/g, ' Tam. G '],
+    [/\beu plug\b|\bus plug\b|\buk plug\b/gi, 'Padrão BR'], [/\binches\b|\binch\b/gi, 'Pol.'],
+    [/\bpiece\b|\bpcs\b/gi, 'Un.'], [/\bset\b|\bpack\b/gi, 'Kit'], [/\bstyle\b/gi, 'Modelo'], [/\btype\b/gi, 'Tipo'],
+    [/\bcolor\b/gi, 'Cor'], [/\bsize\b/gi, 'Tam.'], [/\bdenim\b|\bjeans\b/gi, 'Jeans'],
+    [/\bleopard\b/gi, 'Oncinha'], [/\bcamo\b|\bcamouflage\b/gi, 'Camuflado'], [/\bwith\b/gi, 'com'], [/\band\b/gi, 'e'],
   ];
   for (const [rx, rep] of map) s = s.replace(rx, rep);
-  return s;
+  return s.replace(/\s+/g, ' ').trim();
 }
 
 let selectedModalVariant = null;

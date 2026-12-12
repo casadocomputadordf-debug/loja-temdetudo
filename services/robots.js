@@ -1,5 +1,5 @@
 const { db, getSettings, logAutomation } = require('../db');
-const { createAndPayCjOrder } = require('./cj_supplier');
+const { createAndPayCjOrder, runCheapViralCjAgent, runTrendingWinnersCjAgent } = require('./cj_supplier');
 
 function slugify(text) {
   return String(text)
@@ -577,13 +577,19 @@ async function runSalesRecoveryAgent() {
   return { pending_count: pending.length, sent_auto: recoveredCount, messages };
 }
 
-// Ciclo diário completo (Esquadrão de 5 Agentes)
+// Ciclo diário completo (Esquadrão Completo de 7 Agentes)
 async function runDailyAutomationCycle() {
-  const r1 = await runTrendHunterRobot(3);
+  const settings = getSettings();
+  let r6 = null;
+  let r7 = null;
+  if (settings.cj_api_key) {
+    r6 = await runCheapViralCjAgent();
+    r7 = await runTrendingWinnersCjAgent();
+  }
   const r2 = await runCampaignCreatorRobot();
   const r4 = await runPricingOfferAgent();
   const r5 = await runSalesRecoveryAgent();
-  return { robo1: r1, robo2: r2, agente4: r4, agente5: r5 };
+  return { agente6: r6, agente7: r7, robo2: r2, agente4: r4, agente5: r5 };
 }
 
 module.exports = {

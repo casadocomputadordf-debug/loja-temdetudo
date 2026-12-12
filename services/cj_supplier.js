@@ -48,13 +48,20 @@ function slugify(text) {
     .slice(0, 55);
 }
 
-async function importFromCj({ keyword = 'pet water fountain', category = 'Pet Shop', limit = 4 }) {
+async function importFromCj({
+  keyword = 'pet water fountain',
+  category = 'Pet Shop',
+  limit = 4,
+  minUsd = 0,
+  maxUsd = 999,
+  customBadge = null,
+}) {
   const token = await getCjAccessToken();
   const settings = getSettings();
   const usdToBrl = Number(settings.usd_brl_rate || 5.8);
   const margin = Number(settings.default_margin || 2.9);
 
-  const listUrl = `${CJ_BASE}/product/listV2?page=1&size=${Math.min(20, Math.max(4, limit * 2))}&keyWord=${encodeURIComponent(keyword)}`;
+  const listUrl = `${CJ_BASE}/product/listV2?page=1&size=${Math.min(30, Math.max(8, limit * 4))}&keyWord=${encodeURIComponent(keyword)}`;
   const listResp = await fetch(listUrl, {
     headers: { 'CJ-Access-Token': token },
   });
@@ -83,7 +90,9 @@ async function importFromCj({ keyword = 'pet water fountain', category = 'Pet Sh
     const pid = item.id || item.pid;
     if (!pid) continue;
 
-    // Busca detalhes completos + todas as fotos reais multi-ângulos
+    // Respeita rate limit da CJ (1 req/s) para não perder nenhum produto!
+    await sleep(1100);
+
     const detailResp = await fetch(`${CJ_BASE}/product/query?pid=${encodeURIComponent(pid)}`, {
       headers: { 'CJ-Access-Token': token },
     });
@@ -108,52 +117,58 @@ async function importFromCj({ keyword = 'pet water fountain', category = 'Pet Sh
     if (images.length < 4) continue;
 
     const rawUsd = parseFloat(String(d.sellPrice || item.sellPrice || '10').split('-')[0]) || 10;
+    if (rawUsd < minUsd || rawUsd > maxUsd) continue;
+
     const costBrl = Number((rawUsd * usdToBrl).toFixed(2));
     const salePrice = roundPrice(costBrl * margin);
     const compareAt = roundPrice(salePrice * 1.45);
     const rawTitleEn = (d.productNameEn || item.nameEn || 'Produto CJ').trim();
-    const title = await translateToPortuguese(rawTitleEn, settings.gemini_api_key);
-    const slug = `${slugify(title)}-${String(pid).slice(-5).toLowerCase()}`;
+    const enriched = await translateAndEnrichProduct(
+      rawTitleEn,
+      d.materialNameEn,
+      d.productWeight,
+      images.length,
+      settings.gemini_api_key
+    );
+
+    const slug = `${slugify(enriched.title)}-${String(pid).slice(-5).toLowerCase()}`;
     const supplierUrl = `https://app.cjdropshipping.com/product-detail.html?id=${pid}`;
 
     const specs = {
       'Código / SKU Fornecedor': d.productSku || pid,
       'Fornecedor Oficial': 'CJ Dropshipping',
       'Peso Real': d.productWeight ? `${d.productWeight} g` : 'Conforme fabricante',
-      'Material': d.materialNameEn || 'Padrão fabricante',
-      'Embalagem': d.packingNameEn || 'Embalagem original protegida',
+      'Material': enriched.material,
+      'Embalagem': 'Embalagem reforçada para envio seguro',
       'Fotos Reais Disponíveis': `${images.length} ângulos`,
     };
-
-    const shortDesc = `${title} — Produto 100% real com ${images.length} fotos de vários ângulos, envio rastreado para todo o Brasil e garantia de 90 dias.`;
-    const descHtml = `<p><strong>${title}</strong></p><p>Confira todas as <strong>${images.length} fotos reais</strong> acima para ver detalhes, acabamento e ângulos exatos do produto que será enviado para o seu endereço.</p><ul><li>Código/SKU verificado: ${d.productSku || pid}</li><li>Peso aproximado: ${d.productWeight ? `${d.productWeight} g` : 'Padrão de fábrica'}</li><li>Material: ${d.materialNameEn || 'Alta durabilidade'}</li><li>Envio com código de rastreio e garantia de 90 dias</li></ul>`;
 
     const cjVid = d.variants?.[0]?.vid || '';
 
     insertProd.run(
       slug,
-      title,
+      enriched.title,
       category,
-      shortDesc,
-      descHtml,
+      enriched.short_description,
+      enriched.description_html,
       images[0],
       JSON.stringify(images),
       JSON.stringify(specs),
-      '1x Produto conforme especificado nas fotos reais\n1x Embalagem de proteção para transporte internacional/nacional',
+      enriched.whats_in_box,
       cjVid,
       costBrl,
       salePrice,
       compareAt,
       'CJ Dropshipping (Real)',
       supplierUrl,
-      `${images.length} Fotos Reais`,
+      customBadge || `${images.length} Fotos Reais`,
       4.9,
-      Math.floor(45 + Math.random() * 120)
+      Math.floor(45 + Math.random() * 140)
     );
 
     imported.push({
       pid,
-      title,
+      title: enriched.title,
       photos: images.length,
       cost_brl: costBrl,
       price: salePrice,
@@ -164,31 +179,86 @@ async function importFromCj({ keyword = 'pet water fountain', category = 'Pet Sh
   logAutomation(
     'Fornecedor CJ (Real)',
     'sucesso',
-    `${imported.length} produto(s) REAL(is) importado(s) para "${category}" com fotos multi-ângulos e link direto de compra.`,
+    `${imported.length} produto(s) REAL(is) importado(s) para "${category}" com fotos multi-ângulos e descrição em português.`,
     imported.map((i) => `${i.title} (${i.photos} fotos)`).join(' | ')
   );
 
   return { imported };
 }
 
-async function translateToPortuguese(textEn, geminiKey) {
-  const clean = String(textEn || '').trim().slice(0, 110);
-  if (!geminiKey) return clean;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function translateAndEnrichProduct(rawTitleEn, materialEn, weightG, photosCount, geminiKey) {
+  const fallbackTitle = String(rawTitleEn || 'Produto Importado').trim().slice(0, 95);
+  const cleanMat = String(materialEn || 'Alta durabilidade')
+    .replace(/[\[\]"]/g, '')
+    .replace(/Plastic/gi, 'Plástico ABS')
+    .replace(/Metal/gi, 'Metal')
+    .replace(/Wood/gi, 'Madeira/Bambu')
+    .replace(/Leather/gi, 'Couro Sintético')
+    .replace(/Cloth|fabric/gi, 'Tecido reforçado')
+    .replace(/Others/gi, 'Acabamento premium')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(', ') || 'Alta durabilidade';
+
+  if (!geminiKey) {
+    return {
+      title: fallbackTitle,
+      short_description: `${fallbackTitle} — Produto real com ${photosCount} fotos de vários ângulos e envio rastreado.`,
+      description_html: `<p><strong>${fallbackTitle}</strong></p><p>Confira todas as <strong>${photosCount} fotos reais</strong> acima para ver detalhes e ângulos exatos do produto enviado.</p><ul><li>Material: ${cleanMat}</li><li>Peso: ${weightG ? `${weightG} g` : 'Padrão fabricante'}</li><li>Envio com rastreio e garantia de 90 dias</li></ul>`,
+      material: cleanMat,
+      whats_in_box: `1x ${fallbackTitle}\n1x Embalagem reforçada para envio seguro`,
+    };
+  }
+
   try {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const prompt = `Você é um redator profissional de e-commerce no Brasil. Com base neste produto REAL da CJ Dropshipping:
+Título em inglês: "${fallbackTitle}"
+Material: "${cleanMat}"
+Peso: "${weightG || 'não informado'} g"
+
+Responda APENAS um JSON válido (sem markdown) com:
+{
+  "title": "Título comercial natural em português do Brasil, fiel ao produto real (máx 78 chars)",
+  "short_description": "Resumo persuasivo e honesto em português (1 frase)",
+  "bullets": ["Benefício real 1", "Benefício real 2", "Benefício real 3"],
+  "whats_in_box": "1x Nome do produto\\n1x Acessórios padrão do fabricante"
+}`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: `Traduza este título de produto de e-commerce para português do Brasil de forma comercial, natural e fiel ao produto (máximo 80 caracteres, responda APENAS o título traduzido sem aspas): ${clean}` }] }],
-      }),
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
     });
     const data = await res.json();
-    const translated = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return translated ? translated.replace(/^["']|["']$/g, '').slice(0, 90) : clean;
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const match = text.match(/\{[\s\S]*\}/);
+    if (match) {
+      const parsed = JSON.parse(match[0]);
+      const title = String(parsed.title || fallbackTitle).slice(0, 90);
+      const shortDesc = String(parsed.short_description || title);
+      const bullets = Array.isArray(parsed.bullets) && parsed.bullets.length ? parsed.bullets : ['Produto 100% real com fotos originais', 'Envio com código de rastreio', 'Garantia de 90 dias'];
+      return {
+        title,
+        short_description: shortDesc,
+        description_html: `<p><strong>${title}</strong></p><p>${shortDesc}</p><ul>${bullets.map((b) => `<li>${b}</li>`).join('')}<li>Garantia de 90 dias + código de rastreio completo</li></ul>`,
+        material: cleanMat,
+        whats_in_box: String(parsed.whats_in_box || `1x ${title}\n1x Embalagem protetora`),
+      };
+    }
   } catch {
-    return clean;
+    // fallback abaixo
   }
+
+  return {
+    title: fallbackTitle,
+    short_description: `${fallbackTitle} — Produto real com ${photosCount} fotos de vários ângulos e envio rastreado.`,
+    description_html: `<p><strong>${fallbackTitle}</strong></p><p>Confira todas as <strong>${photosCount} fotos reais</strong> acima.</p><ul><li>Material: ${cleanMat}</li><li>Garantia de 90 dias + Rastreio</li></ul>`,
+    material: cleanMat,
+    whats_in_box: `1x ${fallbackTitle}\n1x Embalagem reforçada`,
+  };
 }
 
 async function rebuildFullCatalogFromCj() {
@@ -297,9 +367,104 @@ async function createAndPayCjOrder(order, items) {
   return { paid: true, cjOrderId };
 }
 
+// AGENTE 6: Caçador de Achadinhos Virais Baratos (custo até $9 USD -> venda R$ 39 a R$ 139, compra por impulso!)
+async function runCheapViralCjAgent() {
+  await getCjAccessToken();
+  const viralCheapPool = [
+    { keyword: 'led night light sensor', category: 'Casa & Decoração' },
+    { keyword: 'kitchen vegetable cutter', category: 'Cozinha' },
+    { keyword: 'mini fan usb portable', category: 'Tech & Gadgets' },
+    { keyword: 'pet hair remover roller', category: 'Pet Shop' },
+    { keyword: 'silicone ice cube tray', category: 'Cozinha' },
+    { keyword: 'magnetic cable organizer', category: 'Tech & Gadgets' },
+    { keyword: 'facial massage roller', category: 'Beleza & Cuidados' },
+    { keyword: 'car interior cleaning gel', category: 'Automotivo' },
+    { keyword: 'resistance bands fitness', category: 'Saúde & Fitness' },
+    { keyword: 'keychain flashlight mini', category: 'Tech & Gadgets' },
+    { keyword: 'makeup brush cleaner', category: 'Beleza & Cuidados' },
+    { keyword: 'collapsible silicone bottle', category: 'Saúde & Fitness' },
+  ];
+
+  // Escolhe 4 nichos aleatórios a cada execução para diversificar sempre
+  const shuffled = viralCheapPool.sort(() => Math.random() - 0.5).slice(0, 4);
+  let totalAdded = 0;
+  const details = [];
+
+  for (const q of shuffled) {
+    try {
+      const res = await importFromCj({
+        keyword: q.keyword,
+        category: q.category,
+        limit: 2,
+        minUsd: 1,
+        maxUsd: 9.5,
+        customBadge: '🔥 Achadinho Viral',
+      });
+      totalAdded += res.imported.length;
+      if (res.imported.length) details.push(`${q.category}: +${res.imported.length}`);
+    } catch {}
+    await sleep(1100);
+  }
+
+  logAutomation(
+    'Agente 6 (Achadinhos Baratos)',
+    'sucesso',
+    `+${totalAdded} achadinho(s) viral(is) barato(s) importado(s) da CJ com 4+ fotos reais e descrição em português.`,
+    details.join(' | ')
+  );
+  return { totalAdded, details };
+}
+
+// AGENTE 7: Caçador de Tendências & Best-Sellers Alta Margem ($10 a $45 USD -> alto lucro por venda!)
+async function runTrendingWinnersCjAgent() {
+  await getCjAccessToken();
+  const winnersPool = [
+    { keyword: 'robot vacuum cleaner', category: 'Casa & Decoração' },
+    { keyword: 'wireless speaker bluetooth led', category: 'Tech & Gadgets' },
+    { keyword: 'tire inflator portable air compressor', category: 'Automotivo' },
+    { keyword: 'electric spin scrubber', category: 'Casa & Decoração' },
+    { keyword: 'ipl hair removal device', category: 'Beleza & Cuidados' },
+    { keyword: 'smart pet feeder automatic', category: 'Pet Shop' },
+    { keyword: 'neck massager electric', category: 'Saúde & Fitness' },
+    { keyword: 'portable espresso coffee maker', category: 'Cozinha' },
+    { keyword: 'mini thermal printer', category: 'Tech & Gadgets' },
+    { keyword: 'galaxy star projector', category: 'Infantil & Presentes' },
+  ];
+
+  const shuffled = winnersPool.sort(() => Math.random() - 0.5).slice(0, 4);
+  let totalAdded = 0;
+  const details = [];
+
+  for (const q of shuffled) {
+    try {
+      const res = await importFromCj({
+        keyword: q.keyword,
+        category: q.category,
+        limit: 2,
+        minUsd: 9,
+        maxUsd: 48,
+        customBadge: '🚀 Tendência Viral',
+      });
+      totalAdded += res.imported.length;
+      if (res.imported.length) details.push(`${q.category}: +${res.imported.length}`);
+    } catch {}
+    await sleep(1100);
+  }
+
+  logAutomation(
+    'Agente 7 (Tendências Alta Margem)',
+    'sucesso',
+    `+${totalAdded} produto(s) tendência de alta margem importado(s) da CJ com 4+ fotos reais em português.`,
+    details.join(' | ')
+  );
+  return { totalAdded, details };
+}
+
 module.exports = {
   getCjAccessToken,
   importFromCj,
   rebuildFullCatalogFromCj,
   createAndPayCjOrder,
+  runCheapViralCjAgent,
+  runTrendingWinnersCjAgent,
 };

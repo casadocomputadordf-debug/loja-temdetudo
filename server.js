@@ -13,7 +13,12 @@ const {
   runDailyAutomationCycle,
 } = require('./services/robots');
 const { createPayment } = require('./services/payments');
-const { importFromCj, rebuildFullCatalogFromCj } = require('./services/cj_supplier');
+const {
+  importFromCj,
+  rebuildFullCatalogFromCj,
+  runCheapViralCjAgent,
+  runTrendingWinnersCjAgent,
+} = require('./services/cj_supplier');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -380,6 +385,24 @@ app.post('/api/admin/robots/recovery', requireAdmin, async (req, res) => {
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/robots/cheap-viral', requireAdmin, async (req, res) => {
+  try {
+    const result = await runCheapViralCjAgent();
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/robots/trending-winners', requireAdmin, async (req, res) => {
+  try {
+    const result = await runTrendingWinnersCjAgent();
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
   }
 });
 

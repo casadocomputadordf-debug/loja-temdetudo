@@ -158,6 +158,26 @@ function renderProducts() {
     .join('');
 }
 
+let selectedModalVariant = null;
+
+function selectVariant(idx, btnEl, imgUrl, name, vid) {
+  selectedModalVariant = { name, vid, image: imgUrl };
+  if (imgUrl) {
+    const main = document.getElementById('pmMainImg');
+    if (main) main.src = imgUrl;
+  }
+  document.querySelectorAll('.var-pill').forEach((el) => {
+    el.style.borderColor = 'var(--border)';
+    el.style.background = '#fff';
+    el.style.color = 'var(--text)';
+  });
+  if (btnEl) {
+    btnEl.style.borderColor = 'var(--primary)';
+    btnEl.style.background = '#eef2ff';
+    btnEl.style.color = 'var(--primary)';
+  }
+}
+
 function switchProductPhoto(url, thumbEl) {
   const main = document.getElementById('pmMainImg');
   if (main) main.src = url;
@@ -176,6 +196,27 @@ function openProduct(id) {
   try { gallery = JSON.parse(p.gallery_json || '[]'); } catch {}
   if (!Array.isArray(gallery) || gallery.length === 0) gallery = [p.image_url];
   else if (!gallery.includes(p.image_url)) gallery.unshift(p.image_url);
+
+  let variants = [];
+  try { variants = JSON.parse(p.variants_json || '[]'); } catch {}
+  selectedModalVariant = variants.length > 0
+    ? { name: variants[0].name, vid: variants[0].vid, image: variants[0].image || gallery[0] }
+    : { name: 'Padrão', vid: p.cj_vid || '', image: gallery[0] };
+
+  const variantsHtml =
+    variants.length > 1
+      ? `<div style="margin:12px 0;">
+          <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:6px;">🎨 Escolha a Cor / Modelo exato:</div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${variants
+              .map(
+                (v, i) =>
+                  `<button type="button" class="var-pill" onclick="selectVariant(${i}, this, '${String(v.image || gallery[0]).replace(/'/g, "\\'")}', '${String(v.name || '').replace(/'/g, "\\'")}', '${String(v.vid || '').replace(/'/g, "\\'")}')" style="padding:6px 11px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer; border:2px solid ${i === 0 ? 'var(--primary)' : 'var(--border)'}; background:${i === 0 ? '#eef2ff' : '#fff'}; color:${i === 0 ? 'var(--primary)' : 'var(--text)'};">${v.name}</button>`
+              )
+              .join('')}
+          </div>
+        </div>`
+      : '';
 
   let specs = {};
   try { specs = JSON.parse(p.specs_json || '{}'); } catch {}
@@ -223,8 +264,9 @@ function openProduct(id) {
         </div>
         <div class="main-price" style="font-size:30px; margin-top:2px;">${fmtBRL(p.price)}</div>
         <div class="pix-price" style="font-size:14px;">⚡ ${fmtBRL(pixPrice)} no Pix (${storeConfig.pix_discount_percent}% OFF) ou até 12x de ${fmtBRL(p.price / 12)}</div>
+        ${variantsHtml}
 
-        <button class="btn btn-accent" style="width:100%; padding:14px; font-size:15px; margin:12px 0;" onclick="closeModal('productModal'); addToCart(${p.id}, true);">
+        <button class="btn btn-accent" style="width:100%; padding:14px; font-size:15px; margin:12px 0;" onclick="closeModal('productModal'); addToCart(${p.id}, true, selectedModalVariant);">
           🛒 Comprar Agora com Desconto
         </button>
 
@@ -255,12 +297,15 @@ function saveCart() {
   updateCartUI();
 }
 
-function addToCart(productId, openDrawer = false) {
+function addToCart(productId, openDrawer = false, variant = null) {
   const p = allProducts.find((x) => x.id === productId);
   if (!p) return;
-  const existing = cart.find((c) => c.product_id === productId);
+  const vName = variant?.name || '';
+  const vVid = variant?.vid || p.cj_vid || '';
+  const vImg = variant?.image || p.image_url;
+  const existing = cart.find((c) => c.product_id === productId && (c.cj_vid || '') === vVid);
   if (existing) existing.quantity += 1;
-  else cart.push({ product_id: p.id, title: p.title, price: p.price, image_url: p.image_url, quantity: 1 });
+  else cart.push({ product_id: p.id, title: vName && vName !== 'Padrão' ? `${p.title} (${vName})` : p.title, price: p.price, image_url: vImg, quantity: 1, variant_name: vName, cj_vid: vVid });
   saveCart();
   trackPixelEvent('AddToCart', { content_name: p.title, value: p.price, currency: 'BRL' });
   if (openDrawer) toggleCart(true);
@@ -400,7 +445,7 @@ async function submitOrder(e) {
   const payload = Object.fromEntries(fd.entries());
   payload.payment_method = selectedPayMethod;
   payload.coupon_code = appliedCoupon;
-  payload.items = cart.map((c) => ({ product_id: c.product_id, quantity: c.quantity }));
+  payload.items = cart.map((c) => ({ product_id: c.product_id, quantity: c.quantity, variant_name: c.variant_name || '', cj_vid: c.cj_vid || '' }));
 
   try {
     const res = await fetch('/api/orders', {

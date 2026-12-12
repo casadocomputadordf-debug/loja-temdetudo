@@ -370,7 +370,7 @@ async function runAutoFulfillment(orderId) {
     try {
       const items = db
         .prepare(`
-          SELECT oi.*, p.cj_vid
+          SELECT oi.*, COALESCE(NULLIF(oi.cj_vid, ''), p.cj_vid) as cj_vid
           FROM order_items oi
           LEFT JOIN products p ON p.id = oi.product_id
           WHERE oi.order_id = ?

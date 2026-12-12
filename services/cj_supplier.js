@@ -84,10 +84,10 @@ async function importFromCj({
   const insertProd = db.prepare(`
     INSERT OR IGNORE INTO products (
       slug, title, category, short_description, description_html, image_url,
-      gallery_json, specs_json, whats_in_box, cj_vid,
+      gallery_json, specs_json, whats_in_box, cj_vid, variants_json,
       cost_price, price, compare_at_price, supplier_name, supplier_url,
       badge, rating, reviews_count, active, source
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'cj_real')
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'cj_real')
   `);
 
   for (const item of rawList) {
@@ -148,7 +148,26 @@ async function importFromCj({
       'Fotos Reais Disponíveis': `${images.length} ângulos`,
     };
 
-    const cjVid = d.variants?.[0]?.vid || '';
+    // Extrai variantes reais (Cor/Modelo) com foto exata + VID exato para nunca enviar cor errada!
+    const rawVariants = Array.isArray(d.variants) ? d.variants.slice(0, 10) : [];
+    const variants = rawVariants
+      .filter((v) => v && v.vid)
+      .map((v, i) => ({
+        vid: String(v.vid),
+        name: String(v.variantKey || v.variantNameEn || `Opção ${i + 1}`).slice(0, 40),
+        image: typeof v.variantImage === 'string' && v.variantImage.startsWith('http') ? v.variantImage : images[0],
+      }));
+
+    // Garante que a 1ª foto de capa corresponda EXATAMENTE à 1ª variante padrão (zero divergência de cor!)
+    const primaryVariant = variants[0] || { vid: '', name: 'Padrão', image: images[0] };
+    const coverImage = primaryVariant.image || images[0];
+    if (coverImage && !images.includes(coverImage)) {
+      images.unshift(coverImage);
+    } else if (coverImage) {
+      images = [coverImage, ...images.filter((u) => u !== coverImage)];
+    }
+
+    const cjVid = primaryVariant.vid;
 
     insertProd.run(
       slug,
@@ -156,11 +175,12 @@ async function importFromCj({
       category,
       enriched.short_description,
       enriched.description_html,
-      images[0],
+      coverImage,
       JSON.stringify(images),
       JSON.stringify(specs),
       enriched.whats_in_box,
       cjVid,
+      JSON.stringify(variants),
       costBrl,
       salePrice,
       compareAt,
@@ -193,6 +213,19 @@ async function importFromCj({
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+async function googleTranslateEnToPt(text) {
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=${encodeURIComponent(String(text || '').slice(0, 300))}`;
+    const r = await fetch(url);
+    if (!r.ok) return text;
+    const d = await r.json();
+    const out = (d?.[0] || []).map((x) => x[0]).join('').trim();
+    return out || text;
+  } catch {
+    return text;
+  }
+}
+
 async function translateAndEnrichProduct(rawTitleEn, materialEn, weightG, photosCount, geminiKey) {
   const fallbackTitle = String(rawTitleEn || 'Produto Importado').trim().slice(0, 95);
   const cleanMat = String(materialEn || 'Alta durabilidade')
@@ -208,20 +241,23 @@ async function translateAndEnrichProduct(rawTitleEn, materialEn, weightG, photos
     .filter(Boolean)
     .join(', ') || 'Alta durabilidade';
 
+  // Sempre traduz para português imediatamente via Google Tradutor (rápido e sem limite Gemini!)
+  const ptTitleFast = (await googleTranslateEnToPt(fallbackTitle)).slice(0, 92);
+
   if (!geminiKey) {
     return {
-      title: fallbackTitle,
-      short_description: `${fallbackTitle} — Produto real com ${photosCount} fotos de vários ângulos e envio rastreado.`,
-      description_html: `<p><strong>${fallbackTitle}</strong></p><p>Confira todas as <strong>${photosCount} fotos reais</strong> acima para ver detalhes e ângulos exatos do produto enviado.</p><ul><li>Material: ${cleanMat}</li><li>Peso: ${weightG ? `${weightG} g` : 'Padrão fabricante'}</li><li>Envio com rastreio e garantia de 90 dias</li></ul>`,
+      title: ptTitleFast,
+      short_description: `${ptTitleFast} — Produto real com ${photosCount} fotos de vários ângulos e envio rastreado.`,
+      description_html: `<p><strong>${ptTitleFast}</strong></p><p>Confira todas as <strong>${photosCount} fotos reais</strong> acima para ver detalhes e ângulos exatos do produto enviado.</p><ul><li>Material: ${cleanMat}</li><li>Peso: ${weightG ? `${weightG} g` : 'Padrão fabricante'}</li><li>Envio com rastreio e garantia de 90 dias</li></ul>`,
       material: cleanMat,
-      whats_in_box: `1x ${fallbackTitle}\n1x Embalagem reforçada para envio seguro`,
+      whats_in_box: `1x ${ptTitleFast}\n1x Embalagem reforçada para envio seguro`,
     };
   }
 
   try {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`;
     const prompt = `Você é um redator profissional de e-commerce no Brasil. Com base neste produto REAL da CJ Dropshipping:
-Título em inglês: "${fallbackTitle}"
+Título: "${ptTitleFast}"
 Material: "${cleanMat}"
 Peso: "${weightG || 'não informado'} g"
 
@@ -242,7 +278,7 @@ Responda APENAS um JSON válido (sem markdown) com:
     const match = text.match(/\{[\s\S]*\}/);
     if (match) {
       const parsed = JSON.parse(match[0]);
-      const title = String(parsed.title || fallbackTitle).slice(0, 90);
+      const title = String(parsed.title || ptTitleFast).slice(0, 90);
       const shortDesc = String(parsed.short_description || title);
       const bullets = Array.isArray(parsed.bullets) && parsed.bullets.length ? parsed.bullets : ['Produto 100% real com fotos originais', 'Envio com código de rastreio', 'Garantia de 90 dias'];
       return {
@@ -254,15 +290,15 @@ Responda APENAS um JSON válido (sem markdown) com:
       };
     }
   } catch {
-    // fallback abaixo
+    // fallback abaixo já usa o título traduzido pelo Google Tradutor!
   }
 
   return {
-    title: fallbackTitle,
-    short_description: `${fallbackTitle} — Produto real com ${photosCount} fotos de vários ângulos e envio rastreado.`,
-    description_html: `<p><strong>${fallbackTitle}</strong></p><p>Confira todas as <strong>${photosCount} fotos reais</strong> acima.</p><ul><li>Material: ${cleanMat}</li><li>Garantia de 90 dias + Rastreio</li></ul>`,
+    title: ptTitleFast,
+    short_description: `${ptTitleFast} — Produto real com ${photosCount} fotos de vários ângulos e envio rastreado.`,
+    description_html: `<p><strong>${ptTitleFast}</strong></p><p>Confira todas as <strong>${photosCount} fotos reais</strong> acima.</p><ul><li>Material: ${cleanMat}</li><li>Garantia de 90 dias + Rastreio</li></ul>`,
     material: cleanMat,
-    whats_in_box: `1x ${fallbackTitle}\n1x Embalagem reforçada`,
+    whats_in_box: `1x ${ptTitleFast}\n1x Embalagem reforçada`,
   };
 }
 

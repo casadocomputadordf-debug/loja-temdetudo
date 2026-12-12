@@ -142,6 +142,17 @@ if (!prodCols.includes('whats_in_box')) {
 if (!prodCols.includes('cj_vid')) {
   db.exec("ALTER TABLE products ADD COLUMN cj_vid TEXT DEFAULT ''");
 }
+if (!prodCols.includes('variants_json')) {
+  db.exec("ALTER TABLE products ADD COLUMN variants_json TEXT DEFAULT '[]'");
+}
+
+const oiCols = db.prepare("PRAGMA table_info(order_items)").all().map((c) => c.name);
+if (!oiCols.includes('variant_name')) {
+  db.exec("ALTER TABLE order_items ADD COLUMN variant_name TEXT DEFAULT ''");
+}
+if (!oiCols.includes('cj_vid')) {
+  db.exec("ALTER TABLE order_items ADD COLUMN cj_vid TEXT DEFAULT ''");
+}
 
 // Default settings
 const defaultSettings = {

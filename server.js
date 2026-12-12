@@ -130,7 +130,12 @@ app.post('/api/orders', async (req, res) => {
       const qty = Math.max(1, Number(it.quantity) || 1);
       subtotal += prod.price * qty;
       estimatedCost += prod.cost_price * qty;
-      resolvedItems.push({ prod, qty });
+      resolvedItems.push({
+        prod,
+        qty,
+        variant_name: String(it.variant_name || ''),
+        cj_vid: String(it.cj_vid || prod.cj_vid || ''),
+      });
     }
 
     if (resolvedItems.length === 0) {
@@ -203,11 +208,11 @@ app.post('/api/orders', async (req, res) => {
 
     const orderId = Number(orderRes.lastInsertRowid);
     const insertItem = db.prepare(`
-      INSERT INTO order_items (order_id, product_id, product_title, quantity, unit_price, unit_cost)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO order_items (order_id, product_id, product_title, quantity, unit_price, unit_cost, variant_name, cj_vid)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const r of resolvedItems) {
-      insertItem.run(orderId, r.prod.id, r.prod.title, r.qty, r.prod.price, r.prod.cost_price);
+      insertItem.run(orderId, r.prod.id, r.prod.title, r.qty, r.prod.price, r.prod.cost_price, r.variant_name, r.cj_vid);
     }
 
     let fulfillment = null;

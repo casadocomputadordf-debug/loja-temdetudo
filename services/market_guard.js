@@ -22,7 +22,7 @@ const MARKET_CAP_RULES = [
   { rx: /garrafa.*(água|térmica|esportiva)|squeeze/i, maxSale: 41.90, brCost: 19.00, sup: 'Shopee BR' },
   { rx: /escova.*(gato|cão|pet|pelos)|rolo.*pelos/i, maxSale: 31.90, brCost: 14.00, sup: 'Shopee BR' },
   { rx: /bola.*(cães|cachorro|pet|mordedora)|brinquedo.*(cão|gato|pet)/i, maxSale: 29.90, brCost: 12.50, sup: 'Shopee BR' },
-  { rx: /coleira|guia.*(cães|pet)|arnês|peitoral.*cão/i, maxSale: 43.90, brCost: 20.00, sup: 'Shopee BR' },
+  { rx: /coleira|trela|guia.*(cães|pet|retrátil)|arnês|peitoral.*cão/i, maxSale: 49.90, brCost: 22.00, sup: 'Shopee BR' },
   { rx: /alimentador.*gravidade|dispensador.*água.*gravidade/i, maxSale: 69.90, brCost: 35.00, sup: 'Shopee BR' },
   { rx: /óculos.*(sol|polarizado)/i, maxSale: 39.90, brCost: 17.00, sup: 'Shopee BR' },
   { rx: /carteira.*(rfid|slim|cartão)/i, maxSale: 35.90, brCost: 16.00, sup: 'Shopee BR' },
@@ -38,6 +38,7 @@ const MARKET_CAP_RULES = [
   { rx: /aspirador.*(carro|portátil|mão)/i, maxSale: 65.90, brCost: 31.00, sup: 'Shopee BR' },
   { rx: /aparador.*(barba|cabelo)|máquina.*cortar.*cabelo/i, maxSale: 49.90, brCost: 22.00, sup: 'Shopee BR' },
   { rx: /umidificador.*(ar|chama|vulcão|difusor)/i, maxSale: 79.90, brCost: 38.00, sup: 'Shopee BR' },
+  { rx: /câmera.*(lâmpada|wi-fi|wifi|segurança|360)/i, maxSale: 54.90, brCost: 26.00, sup: 'Shopee BR' },
 ];
 
 function buildSupplierUrl(sup, title) {
@@ -72,13 +73,17 @@ function guardProductBeforeSave({ title, cost_price, price, photosCount = 4, sup
   }
 
   // 2. Camada 1: Verifica se o produto bate em algum teto real do mercado brasileiro
+  // Se for kit completo / versão Pro / 14-16 peças / aço inox, libera teto intermediário-premium (+65%) para ter opção Econômica + Completa na loja!
+  const isPremiumKit = /\b(kit\s*\d+|14\s*em\s*1|16\s*peças|12\s*peças|profissional|premium|pro\b|completo|aço\s*inox|elétrico|recarregável)\b/i.test(cleanTitle);
   for (const rule of MARKET_CAP_RULES) {
     if (rule.rx.test(cleanTitle)) {
+      const effectiveMax = isPremiumKit ? roundPrice(rule.maxSale * 1.65) : rule.maxSale;
+      const effectiveBrCost = isPremiumKit ? Number((rule.brCost * 1.65).toFixed(2)) : rule.brCost;
       const candidatePrice = Number(price) || roundPrice(cost * 1.75);
       // Se o custo atual já é maior que o teto viável, arbitra automaticamente para a fonte BR mais barata!
-      if (cost > rule.maxSale * 0.68 || candidatePrice > rule.maxSale) {
-        const finalCost = Math.min(cost, rule.brCost);
-        const finalPrice = rule.maxSale;
+      if (cost > effectiveMax * 0.68 || candidatePrice > effectiveMax) {
+        const finalCost = Math.min(cost, effectiveBrCost);
+        const finalPrice = effectiveMax;
         return {
           approved: true,
           arbitrated: true,
@@ -87,7 +92,7 @@ function guardProductBeforeSave({ title, cost_price, price, photosCount = 4, sup
           compare_at_price: roundPrice(finalPrice * 1.4),
           supplier_name: `🏆 Melhor Fonte: ${rule.sup}`,
           supplier_url: buildSupplierUrl(rule.sup, cleanTitle),
-          badge: '💎 Preço Mercado BR',
+          badge: isPremiumKit ? '💎 Versão Completa' : '💎 Preço Mercado BR',
           reason: `Ajustado automaticamente ao teto real de mercado (R$ ${finalPrice.toFixed(2)}) via ${rule.sup}`,
         };
       }

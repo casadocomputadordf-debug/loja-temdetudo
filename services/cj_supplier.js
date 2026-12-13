@@ -1,4 +1,5 @@
 const { db, getSettings, updateSettings, logAutomation } = require('../db');
+const { guardProductBeforeSave } = require('./market_guard');
 
 const CJ_BASE = 'https://developers.cjdropshipping.com/api2.0/v1';
 
@@ -95,8 +96,8 @@ async function importFromCj({
     const pid = item.id || item.pid;
     if (!pid) continue;
 
-    // Respeita rate limit da CJ (1 req/s) para não perder nenhum produto!
-    await sleep(1100);
+    // Respeita rate limit da CJ (1 QPS com margem segura) para não perder nenhum produto!
+    await sleep(1600);
 
     const detailResp = await fetch(`${CJ_BASE}/product/query?pid=${encodeURIComponent(pid)}`, {
       headers: { 'CJ-Access-Token': token },
@@ -134,30 +135,50 @@ async function importFromCj({
       settings.gemini_api_key
     );
 
-    // REGRA OBRIGATÓRIA: valida preço competitivo e melhor fornecedor ANTES de cadastrar!
-    const preCheck = await preValidateMarketAndSupplier(
-      enriched.title,
-      costCjBrl,
-      d.productWeight,
-      settings.gemini_api_key
-    );
-    if (!preCheck.approved) continue;
+    // REGRA OBRIGATÓRIA CAMADA 1 (Instantânea, zero 429): aplica tetos reais do mercado brasileiro ANTES de cadastrar!
+    const layer1 = guardProductBeforeSave({
+      title: enriched.title,
+      cost_price: costCjBrl,
+      photosCount: images.length,
+      supplier_name: 'CJ Dropshipping (Real)',
+      supplier_url: `https://app.cjdropshipping.com/product-detail.html?id=${pid}`,
+      weightG: d.productWeight,
+    });
+    if (!layer1.approved) continue;
 
-    const costBrl = preCheck.cost_brl;
-    const salePrice = preCheck.sale_price;
-    const compareAt = roundPrice(salePrice * 1.4);
+    let costBrl = layer1.cost_price;
+    let salePrice = layer1.price;
+    let compareAt = layer1.compare_at_price;
+    let finalSupplierName = layer1.supplier_name;
+    let supplierUrl = layer1.supplier_url;
+    let finalBadge = layer1.badge || customBadge || `${images.length} Fotos Reais`;
+
+    // Se a Camada 1 não arbitrou automaticamente, passa também pela Camada 2 (Gemini) quando disponível
+    if (!layer1.arbitrated) {
+      const preCheck = await preValidateMarketAndSupplier(
+        enriched.title,
+        costCjBrl,
+        d.productWeight,
+        settings.gemini_api_key
+      );
+      if (!preCheck.approved) continue;
+      costBrl = preCheck.cost_brl;
+      salePrice = preCheck.sale_price;
+      compareAt = roundPrice(salePrice * 1.4);
+      if (preCheck.best_supplier !== 'CJ') {
+        const qEnc = encodeURIComponent(enriched.title.split(' ').slice(0, 5).join(' '));
+        const supUrls = {
+          'Shopee BR': `https://shopee.com.br/search?keyword=${qEnc}&sortBy=price`,
+          'Amazon BR': `https://www.amazon.com.br/s?k=${qEnc}&s=price-asc-rank`,
+          'AliExpress': `https://pt.aliexpress.com/wholesale?SearchText=${qEnc}&SortType=price_asc`,
+        };
+        finalSupplierName = `🏆 Melhor Fonte: ${preCheck.best_supplier}`;
+        supplierUrl = supUrls[preCheck.best_supplier] || supplierUrl;
+        finalBadge = '💎 Melhor Preço BR';
+      }
+    }
 
     const slug = `${slugify(enriched.title)}-${String(pid).slice(-5).toLowerCase()}`;
-    const qEnc = encodeURIComponent(enriched.title.split(' ').slice(0, 5).join(' '));
-    const supUrls = {
-      'CJ': `https://app.cjdropshipping.com/product-detail.html?id=${pid}`,
-      'Shopee BR': `https://shopee.com.br/search?keyword=${qEnc}&sortBy=price`,
-      'Amazon BR': `https://www.amazon.com.br/s?k=${qEnc}&s=price-asc-rank`,
-      'AliExpress': `https://pt.aliexpress.com/wholesale?SearchText=${qEnc}&SortType=price_asc`,
-    };
-    const finalSupplierName =
-      preCheck.best_supplier === 'CJ' ? 'CJ Dropshipping (Real)' : `🏆 Melhor Fonte: ${preCheck.best_supplier}`;
-    const supplierUrl = supUrls[preCheck.best_supplier] || supUrls['CJ'];
 
     const specs = {
       'Código / SKU Fornecedor': d.productSku || pid,
@@ -206,7 +227,7 @@ async function importFromCj({
       compareAt,
       finalSupplierName,
       supplierUrl,
-      preCheck.best_supplier === 'CJ' ? (customBadge || `${images.length} Fotos Reais`) : '💎 Melhor Preço BR',
+      finalBadge,
       4.9,
       Math.floor(45 + Math.random() * 140)
     );

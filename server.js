@@ -13,6 +13,7 @@ const {
   runDailyAutomationCycle,
 } = require('./services/robots');
 const { createPayment } = require('./services/payments');
+const { guardProductBeforeSave } = require('./services/market_guard');
 const {
   importFromCj,
   rebuildFullCatalogFromCj,
@@ -451,21 +452,34 @@ app.post('/api/admin/suppliers/import-csv', requireAdmin, (req, res) => {
     `);
 
     let imported = 0;
+    let rejected = 0;
     for (let r = 1; r < lines.length; r++) {
       const cols = lines[r].split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
       const title = cols[iTitle];
       if (!title) continue;
       const photosRaw = cols[iPhotos] || '';
       const gallery = photosRaw.split('|').map((u) => u.trim()).filter((u) => u.startsWith('http'));
-      if (gallery.length === 0) continue;
+      if (gallery.length === 0) { rejected++; continue; }
 
       const cost = parseFloat(String(cols[iCost] || '25').replace(',', '.')) || 25;
       const explicitPrice = iPrice !== -1 ? parseFloat(String(cols[iPrice] || '').replace(',', '.')) : NaN;
-      const mult = cost <= 25 ? 1.95 : cost <= 75 ? 1.75 : 1.55;
-      const salePrice = !isNaN(explicitPrice) && explicitPrice > 0
-        ? explicitPrice
-        : Number((Math.max(20, Math.ceil((cost * mult) / 2) * 2) - 0.10).toFixed(2));
-      const compareAt = Number((Math.ceil((salePrice * 1.4) / 2) * 2 - 0.10).toFixed(2));
+
+      // FILTRO OBRIGATÓRIO: nenhum produto de planilha CSV sobe se reprovar no Guardião de Mercado!
+      const check = guardProductBeforeSave({
+        title,
+        cost_price: cost,
+        price: !isNaN(explicitPrice) && explicitPrice > 0 ? explicitPrice : 0,
+        photosCount: gallery.length,
+        supplier_name: supplier_name || 'Fornecedor Nacional BR',
+        supplier_url: (iLink !== -1 && cols[iLink]) || '',
+      });
+      if (!check.approved) { rejected++; continue; }
+
+      const salePrice = check.price;
+      const compareAt = check.compare_at_price;
+      const finalCost = check.cost_price;
+      const finalSup = check.supplier_name;
+      const finalUrl = check.supplier_url;
 
       const category = (iCat !== -1 && cols[iCat]) || 'Utilidades';
       const desc = (iDesc !== -1 && cols[iDesc]) || `${title} — Estoque no Brasil com entrega rápida e garantia de 90 dias.`;
@@ -499,18 +513,18 @@ app.post('/api/admin/suppliers/import-csv', requireAdmin, (req, res) => {
         JSON.stringify(gallery),
         JSON.stringify(specs),
         `1x ${title}\n1x Embalagem original`,
-        cost,
+        finalCost,
         salePrice,
         compareAt,
-        supplier_name || 'Fornecedor Nacional BR',
-        (iLink !== -1 && cols[iLink]) || '',
-        '🇧🇷 Envio BR'
+        finalSup,
+        finalUrl,
+        check.badge || '🇧🇷 Envio BR'
       );
       imported++;
     }
 
-    logAutomation('Importador Nacional CSV', 'sucesso', `${imported} produto(s) nacional(is) importado(s) de "${supplier_name || 'Planilha CSV'}".`);
-    res.json({ ok: true, imported });
+    logAutomation('Importador Nacional CSV', 'sucesso', `${imported} produto(s) aprovado(s) e importado(s); ${rejected} bloqueado(s) pelo filtro de mercado.`);
+    res.json({ ok: true, imported, rejected });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -664,7 +678,21 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
 
     const salePrice = Number(price);
     const cost = Number(cost_price) || Number((salePrice / 2.8).toFixed(2));
-    const compare = Number(compare_at_price) || Number((salePrice * 1.4).toFixed(2));
+
+    // FILTRO OBRIGATÓRIO: bloqueia cadastro manual se estiver fora de mercado ou sem margem!
+    const check = guardProductBeforeSave({
+      title,
+      cost_price: cost,
+      price: salePrice,
+      photosCount: galleryArr.length,
+      supplier_name: supplier_name || 'Fornecedor Verificado',
+      supplier_url: supplier_url || '',
+    });
+    if (!check.approved) {
+      return res.status(400).json({ error: `Produto bloqueado pelo filtro de mercado: ${check.reason}` });
+    }
+
+    const compare = Number(compare_at_price) || check.compare_at_price;
 
     const result = db
       .prepare(`

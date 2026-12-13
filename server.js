@@ -10,6 +10,7 @@ const {
   runWhatsappAssistant,
   runPricingOfferAgent,
   runSalesRecoveryAgent,
+  runTitleCleanerAgent,
   runDailyAutomationCycle,
 } = require('./services/robots');
 const { createPayment } = require('./services/payments');
@@ -601,6 +602,15 @@ app.post('/api/admin/robots/arbitrage', requireAdmin, async (req, res) => {
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/robots/clean-titles', requireAdmin, async (req, res) => {
+  try {
+    const result = await runTitleCleanerAgent(Number(req.body?.limit || 80));
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 

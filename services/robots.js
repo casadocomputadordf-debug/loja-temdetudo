@@ -582,6 +582,91 @@ async function runSalesRecoveryAgent() {
   return { pending_count: pending.length, sent_auto: recoveredCount, messages };
 }
 
+// AGENTE OTIMIZADOR DE TÍTULOS: só renomeia títulos longos/robóticos para português comercial natural (NUNCA apaga produto!)
+function quickCleanPtTitle(raw) {
+  let s = String(raw || '').trim();
+  const reps = [
+    [/à prova d['’]?waterproof|waterproof/gi, 'Impermeável'],
+    [/saco de cintura/gi, 'Pochete'],
+    [/bolsa de cintura/gi, 'Pochete'],
+    [/crossbody/gi, 'Transversal'],
+    [/um ombro/gi, 'de Ombro'],
+    [/telefone móvel|telemóvel/gi, 'Celular'],
+    [/\btrela\b/gi, 'Guia'],
+    [/\bpreguiçoso\b/gi, 'Articulado'],
+    [/\bmultipeler\b/gi, 'Multiuso'],
+    [/\bchopper\b/gi, 'Triturador'],
+    [/\bnovo\s+/i, ''],
+    [/\s+-\s+/g, ' '],
+  ];
+  for (const [rx, rep] of reps) s = s.replace(rx, rep);
+  // Remove palavras duplicadas consecutivas e limpa espaços
+  s = s.replace(/\b(\w+)(\s+\1\b)+/gi, '$1').replace(/\s+/g, ' ').trim();
+  if (s.length > 68) {
+    s = s.slice(0, 68).replace(/\s+\S*$/, '').trim();
+  }
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : raw;
+}
+
+async function runTitleCleanerAgent(limit = 60) {
+  const settings = getSettings();
+  const gKey = (settings.gemini_api_key || process.env.GEMINI_API_KEY || '').trim();
+  const products = db
+    .prepare('SELECT id, title FROM products WHERE active = 1 ORDER BY LENGTH(title) DESC LIMIT ?')
+    .all(limit);
+
+  const upd = db.prepare('UPDATE products SET title = ? WHERE id = ?');
+  let renamed = 0;
+
+  if (gKey && products.length > 0) {
+    for (let i = 0; i < products.length; i += 25) {
+      const chunk = products.slice(i, i + 25);
+      const list = chunk.map((p) => `ID:${p.id} | ${p.title}`).join('\n');
+      try {
+        const prompt = `Reescreva os títulos abaixo para nomes CURTOS, NATURAIS e COMERCIAIS de loja brasileira (máximo 55 caracteres, sem palavras em inglês, sem tradução robótica, ex: "Pochete Masculina de Ombro Impermeável", "Guia Retrátil Automática para Cães").
+Responda APENAS um array JSON válido: [{"id":1,"title":"Nome Limpo"}]
+
+${list}`;
+        const txt = await callGemini(prompt, gKey);
+        const m = txt.match(/\[[\s\S]*\]/);
+        if (m) {
+          const arr = JSON.parse(m[0]);
+          for (const it of arr) {
+            if (it.id && it.title) {
+              upd.run(String(it.title).trim().slice(0, 68), Number(it.id));
+              renamed++;
+            }
+          }
+          continue;
+        }
+      } catch {}
+      // Fallback instantâneo Camada 1 se Gemini der 429
+      for (const p of chunk) {
+        const cleaned = quickCleanPtTitle(p.title);
+        if (cleaned !== p.title) {
+          upd.run(cleaned, p.id);
+          renamed++;
+        }
+      }
+    }
+  } else {
+    for (const p of products) {
+      const cleaned = quickCleanPtTitle(p.title);
+      if (cleaned !== p.title) {
+        upd.run(cleaned, p.id);
+        renamed++;
+      }
+    }
+  }
+
+  logAutomation(
+    'Agente Otimizador de Títulos',
+    'sucesso',
+    `${renamed} título(s) renomeado(s) para português natural e comercial (nenhum produto removido).`
+  );
+  return { renamed, checked: products.length };
+}
+
 // Ciclo diário completo (Esquadrão 100% Autônomo: Tendências IA + Preço Competitivo + Campanhas + Recuperação)
 async function runDailyAutomationCycle() {
   const settings = getSettings();
@@ -604,5 +689,6 @@ module.exports = {
   runWhatsappAssistant,
   runPricingOfferAgent,
   runSalesRecoveryAgent,
+  runTitleCleanerAgent,
   runDailyAutomationCycle,
 };

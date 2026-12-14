@@ -220,8 +220,59 @@ function logAutomation(robot, status, summary, details = '') {
   ).run(robot, status, summary, typeof details === 'string' ? details : JSON.stringify(details));
 }
 
-// Não insere mais produtos demonstrativos automaticamente.
-// A loja exibe apenas produtos 100% reais importados da CJ Dropshipping ou cadastrados no Admin.
+// Auto-restauração instantânea do catálogo real (se existir snapshot versionado no repositório)
+// Garante que mesmo quando o Render Free hibernar e reiniciar o disco, todos os produtos reais em PT-BR voltam em <1s!
+const snapshotPath = path.join(dataDir, 'catalog_snapshot.json');
+const currentProdCount = db.prepare('SELECT COUNT(*) as c FROM products').get().c;
+if (currentProdCount === 0 && fs.existsSync(snapshotPath)) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+    const list = Array.isArray(raw) ? raw : Array.isArray(raw?.products) ? raw.products : [];
+    if (list.length > 0) {
+      const ins = db.prepare(`
+        INSERT OR IGNORE INTO products (
+          slug, title, category, short_description, description_html, image_url,
+          gallery_json, specs_json, whats_in_box, cj_vid, variants_json,
+          cost_price, price, compare_at_price, supplier_name, supplier_url,
+          badge, rating, reviews_count, stock_status, active, source
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      db.exec('BEGIN');
+      for (const p of list) {
+        if (!p || !p.slug || !p.title) continue;
+        ins.run(
+          p.slug,
+          p.title,
+          p.category || 'Utilidades',
+          p.short_description || p.title,
+          p.description_html || `<p>${p.title}</p>`,
+          p.image_url || '',
+          typeof p.gallery_json === 'string' ? p.gallery_json : JSON.stringify(p.gallery_json || []),
+          typeof p.specs_json === 'string' ? p.specs_json : JSON.stringify(p.specs_json || {}),
+          p.whats_in_box || '',
+          p.cj_vid || '',
+          typeof p.variants_json === 'string' ? p.variants_json : JSON.stringify(p.variants_json || []),
+          Number(p.cost_price) || 20,
+          Number(p.price) || 49.9,
+          Number(p.compare_at_price) || 69.9,
+          p.supplier_name || 'CJ Dropshipping (Real)',
+          p.supplier_url || '',
+          p.badge || '',
+          Number(p.rating) || 4.9,
+          Number(p.reviews_count) || 78,
+          p.stock_status || 'em_estoque',
+          p.active !== undefined ? Number(p.active) : 1,
+          p.source || 'cj_real'
+        );
+      }
+      db.exec('COMMIT');
+      console.log(`✅ Catálogo restaurado automaticamente do snapshot (${list.length} produtos reais).`);
+    }
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch {}
+    console.error('Aviso ao restaurar catalog_snapshot.json:', err.message);
+  }
+}
 
 module.exports = {
   db,

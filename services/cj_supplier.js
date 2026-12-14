@@ -58,6 +58,7 @@ async function importFromCj({
   keyword = 'pet water fountain',
   category = 'Pet Shop',
   limit = 4,
+  page = 1,
   minUsd = 0,
   maxUsd = 999,
   customBadge = null,
@@ -67,7 +68,7 @@ async function importFromCj({
   const usdToBrl = Number(settings.usd_brl_rate || 5.8);
   const margin = Number(settings.default_margin || 2.9);
 
-  const listUrl = `${CJ_BASE}/product/listV2?page=1&size=${Math.min(30, Math.max(8, limit * 4))}&keyWord=${encodeURIComponent(keyword)}`;
+  const listUrl = `${CJ_BASE}/product/listV2?page=${Math.max(1, Number(page) || 1)}&size=${Math.min(40, Math.max(12, limit * 3))}&keyWord=${encodeURIComponent(keyword)}`;
   const listResp = await fetch(listUrl, {
     headers: { 'CJ-Access-Token': token },
   });
@@ -82,6 +83,7 @@ async function importFromCj({
     [];
 
   const imported = [];
+  const checkExistingPid = db.prepare('SELECT 1 FROM products WHERE supplier_url LIKE ? OR slug LIKE ? LIMIT 1');
   const insertProd = db.prepare(`
     INSERT OR IGNORE INTO products (
       slug, title, category, short_description, description_html, image_url,
@@ -96,8 +98,12 @@ async function importFromCj({
     const pid = item.id || item.pid;
     if (!pid) continue;
 
-    // Respeita rate limit da CJ (1 QPS com margem segura) para não perder nenhum produto!
-    await sleep(1600);
+    // Pula produtos já cadastrados antes de consultar detalhes na CJ (muito mais rápido!)
+    const pidTail = String(pid).slice(-5).toLowerCase();
+    if (checkExistingPid.get(`%${pid}%`, `%-${pidTail}`)) continue;
+
+    // Respeita rate limit da CJ (1 QPS) com margem segura
+    await sleep(1100);
 
     const detailResp = await fetch(`${CJ_BASE}/product/query?pid=${encodeURIComponent(pid)}`, {
       headers: { 'CJ-Access-Token': token },
@@ -134,6 +140,8 @@ async function importFromCj({
       images.length,
       settings.gemini_api_key
     );
+    // Trava anti-inglês: nunca publica produto com título cru em inglês na vitrine!
+    if (!enriched || !enriched.title || looksEnglish(enriched.title)) continue;
 
     // REGRA OBRIGATÓRIA CAMADA 1 (Instantânea, zero 429): aplica tetos reais do mercado brasileiro ANTES de cadastrar!
     const layer1 = guardProductBeforeSave({
@@ -254,17 +262,175 @@ async function importFromCj({
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function googleTranslateEnToPt(text) {
+const ENGLISH_STOPWORDS = new Set([
+  'with', 'for', 'and', 'the', 'from', 'without', 'set', 'kit', 'pack', 'piece', 'pieces',
+  'wireless', 'bluetooth', 'portable', 'rechargeable', 'waterproof', 'automatic', 'electric',
+  'smart', 'mini', 'foldable', 'adjustable', 'multifunctional', 'universal', 'professional',
+  'home', 'kitchen', 'car', 'pet', 'dog', 'cat', 'women', 'men', 'kids', 'baby', 'travel',
+  'outdoor', 'indoor', 'silicone', 'stainless', 'steel', 'plastic', 'leather', 'cotton',
+  'brush', 'cleaner', 'holder', 'stand', 'rack', 'box', 'bag', 'lamp', 'light', 'fan',
+  'earbuds', 'headphones', 'speaker', 'watch', 'charger', 'cable', 'adapter', 'mouse',
+  'keyboard', 'camera', 'projector', 'humidifier', 'diffuser', 'blender', 'grinder',
+  'trimmer', 'massager', 'vacuum', 'mop', 'sponge', 'towel', 'pillow', 'blanket',
+  'glasses', 'sunglasses', 'wallet', 'backpack', 'necklace', 'bracelet', 'ring',
+  'toy', 'toys', 'game', 'gift', 'fitness', 'workout', 'training', 'rope', 'bottle',
+  'makeup', 'facial', 'hair', 'nail', 'skin', 'care', 'beauty', 'tool', 'tools',
+  'high', 'quality', 'new', 'hot', 'best', 'selling', 'design', 'style', 'color', 'size',
+]);
+
+function looksEnglish(text) {
+  const s = String(text || '').trim();
+  if (!s) return true;
+  // Se tiver acentos portugueses típicos, quase certamente já está em PT-BR
+  const hasPtAccents = /[áàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ]/.test(s);
+  const words = s.toLowerCase().replace(/[^a-zà-ú0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  let enHits = 0;
+  for (const w of words) {
+    if (ENGLISH_STOPWORDS.has(w)) enHits++;
+  }
+  if (!hasPtAccents && enHits >= 2) return true;
+  if (enHits >= 3 && enHits / words.length >= 0.3) return true;
+  return false;
+}
+
+function cleanPortugueseTitle(raw) {
+  let s = String(raw || '').trim();
+  const reps = [
+    [/à prova d['’]?waterproof|waterproof/gi, 'Impermeável'],
+    [/\bwireless\b/gi, 'Sem Fio'],
+    [/\bportable\b/gi, 'Portátil'],
+    [/\brechargeable\b/gi, 'Recarregável'],
+    [/\bmultifunctional\b/gi, 'Multifuncional'],
+    [/\bsaco de cintura\b|\bbolsa de cintura\b/gi, 'Pochete'],
+    [/\bcrossbody\b/gi, 'Transversal'],
+    [/\btelefone móvel\b|\btelemóvel\b/gi, 'Celular'],
+    [/\btrela\b/gi, 'Guia'],
+    [/\bpreguiçoso\b/gi, 'Articulado'],
+    [/\bchopper\b/gi, 'Triturador'],
+    [/\bnovo\s+/i, ''],
+    [/\s+-\s+/g, ' '],
+  ];
+  for (const [rx, rep] of reps) s = s.replace(rx, rep);
+  s = s.replace(/\b(\w+)(\s+\1\b)+/gi, '$1').replace(/\s+/g, ' ').trim();
+  if (s.length > 78) {
+    s = s.slice(0, 78).replace(/\s+\S*$/, '').trim();
+  }
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 6500) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=${encodeURIComponent(String(text || '').slice(0, 300))}`;
-    const r = await fetch(url);
-    if (!r.ok) return text;
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function googleTranslateEnToPt(text) {
+  const clean = String(text || '').trim().slice(0, 260);
+  if (!clean) return '';
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=${encodeURIComponent(clean)}`;
+    const r = await fetchWithTimeout(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      },
+    });
+    if (!r.ok) return '';
     const d = await r.json();
     const out = (d?.[0] || []).map((x) => x[0]).join('').trim();
-    return out || text;
+    if (!out || out.toLowerCase() === clean.toLowerCase()) return '';
+    return out;
   } catch {
-    return text;
+    return '';
   }
+}
+
+async function myMemoryTranslateEnToPt(text) {
+  const clean = String(text || '').trim().slice(0, 260);
+  if (!clean) return '';
+  try {
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|pt-BR`;
+    const r = await fetchWithTimeout(url, {
+      headers: { 'User-Agent': 'TemDeTudoStore/1.0' },
+    });
+    if (!r.ok) return '';
+    const d = await r.json();
+    const out = String(d?.responseData?.translatedText || '').trim();
+    if (!out || /MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) return '';
+    if (out.toLowerCase() === clean.toLowerCase()) return '';
+    return out;
+  } catch {
+    return '';
+  }
+}
+
+async function geminiTranslateEnToPt(text, geminiKey) {
+  if (!geminiKey) return '';
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`;
+    const prompt = `Traduza e adapte este título de produto para português do Brasil comercial, natural e curto (máximo 65 caracteres, responda APENAS o título traduzido sem aspas):\n${String(text || '').slice(0, 200)}`;
+    const r = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+    }, 8000);
+    if (!r.ok) return '';
+    const d = await r.json();
+    return String(d?.candidates?.[0]?.content?.parts?.[0]?.text || '').replace(/^["']|["']$/g, '').trim();
+  } catch {
+    return '';
+  }
+}
+
+async function translateEnToPtReliable(text, geminiKey = '') {
+  const source = String(text || '').trim();
+  if (!source) return '';
+
+  // 1. Tenta MyMemory primeiro (não bloqueia IP de servidor Render!)
+  let out = await myMemoryTranslateEnToPt(source);
+  if (out && !looksEnglish(out)) return cleanPortugueseTitle(out);
+
+  // 2. Fallback: Google Tradutor
+  out = await googleTranslateEnToPt(source);
+  if (out && !looksEnglish(out)) return cleanPortugueseTitle(out);
+
+  // 3. Fallback: Gemini (se chave configurada)
+  if (geminiKey) {
+    out = await geminiTranslateEnToPt(source, geminiKey);
+    if (out && !looksEnglish(out)) return cleanPortugueseTitle(out);
+  }
+
+  return cleanPortugueseTitle(out || source);
+}
+
+async function translateExistingEnglishProducts() {
+  const settings = getSettings();
+  const gKey = (settings.gemini_api_key || process.env.GEMINI_API_KEY || '').trim();
+  const rows = db.prepare('SELECT id, title, short_description, description_html, whats_in_box FROM products WHERE active = 1').all();
+  const upd = db.prepare('UPDATE products SET title = ?, short_description = ?, description_html = ?, whats_in_box = ? WHERE id = ?');
+  let fixed = 0;
+
+  for (const p of rows) {
+    if (!looksEnglish(p.title)) continue;
+    const pt = await translateEnToPtReliable(p.title, gKey);
+    if (pt && !looksEnglish(pt)) {
+      const newShort = String(p.short_description || '').replace(p.title, pt);
+      const newHtml = String(p.description_html || '').replaceAll(p.title, pt);
+      const newBox = String(p.whats_in_box || '').replace(p.title, pt);
+      upd.run(pt, newShort, newHtml, newBox, p.id);
+      fixed++;
+    }
+    await sleep(250);
+  }
+
+  if (fixed > 0) {
+    logAutomation('Tradutor PT-BR Blindado', 'sucesso', `${fixed} produto(s) que estavam em inglês foram traduzidos automaticamente para português.`);
+  }
+  return { fixed };
 }
 
 // REGRA OBRIGATÓRIA PRÉ-CADASTRO: verifica viabilidade, preço competitivo no Brasil e melhor fornecedor ANTES de cadastrar!
@@ -345,10 +511,9 @@ async function translateAndEnrichProduct(rawTitleEn, materialEn, weightG, photos
     .filter(Boolean)
     .join(', ') || 'Alta durabilidade';
 
-  // Sempre traduz para português imediatamente via Google Tradutor (rápido e sem limite Gemini!)
-  const ptTitleFast = (await googleTranslateEnToPt(fallbackTitle)).slice(0, 92);
+  // Tradução blindada multi-provedor (MyMemory -> Google Tradutor -> Gemini + limpeza PT-BR)
+  const ptTitleFast = (await translateEnToPtReliable(fallbackTitle, geminiKey)).slice(0, 82);
 
-  // Usa 100% Google Tradutor para tradução rápida (economiza 100% da cota do Gemini para auditoria real de preços!)
   return {
     title: ptTitleFast,
     short_description: `${ptTitleFast} — Produto real com ${photosCount} fotos de vários ângulos e envio rastreado.`,
@@ -789,14 +954,15 @@ async function startMassCatalogExpansion(targetTotal = 500) {
             const res = await importFromCj({
               keyword: q.keyword,
               category: q.category,
-              limit: 6,
+              limit: 12,
+              page: 1 + round,
               minUsd: q.minUsd || 1,
               maxUsd: q.maxUsd || 60,
               customBadge: q.badge || null,
             });
             massJobState.added += res.imported.length;
           } catch {}
-          await sleep(1100);
+          await sleep(800);
         }
         round++;
         if (round >= 12) break;
@@ -828,4 +994,7 @@ module.exports = {
   startMassCatalogExpansion,
   stopMassCatalogExpansion,
   getMassJobStatus,
+  translateEnToPtReliable,
+  translateExistingEnglishProducts,
+  looksEnglish,
 };

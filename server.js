@@ -24,6 +24,7 @@ const {
   startMassCatalogExpansion,
   stopMassCatalogExpansion,
   getMassJobStatus,
+  translateExistingEnglishProducts,
 } = require('./services/cj_supplier');
 
 const app = express();
@@ -607,8 +608,9 @@ app.post('/api/admin/robots/arbitrage', requireAdmin, async (req, res) => {
 
 app.post('/api/admin/robots/clean-titles', requireAdmin, async (req, res) => {
   try {
+    const fixedEn = await translateExistingEnglishProducts();
     const result = await runTitleCleanerAgent(Number(req.body?.limit || 80));
-    res.json(result);
+    res.json({ ...result, translated_from_en: fixedEn.fixed });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -834,11 +836,14 @@ app.listen(PORT, () => {
   console.log(`\n🚀 Loja TemDeTudo rodando em http://localhost:${PORT}`);
   console.log(`⚙️  Painel Admin & Robôs em http://localhost:${PORT}/admin (senha: ${ADMIN_PASSWORD})\n`);
 
-  // Auto-preenchimento 100% autônomo na inicialização: se a loja subir com poucos produtos e tiver CJ_API_KEY, o Agente Turbo já escala automaticamente rumo a 500 produtos reais!
+  // Garante tradução PT-BR em qualquer produto que tenha escapado em inglês
+  translateExistingEnglishProducts().catch(() => {});
+
+  // Auto-preenchimento 100% autônomo na inicialização: se a loja subir com menos de 500 produtos e tiver CJ_API_KEY, o Agente Turbo já completa automaticamente até 500 produtos reais em PT-BR!
   const s = getSettings();
   const count = db.prepare('SELECT COUNT(*) as c FROM products WHERE active = 1').get().c;
-  if (count < 50 && (s.cj_api_key || process.env.CJ_API_KEY)) {
-    logAutomation('Sistema Autônomo', 'sucesso', 'Loja iniciada com CJ conectada — disparando Agente Turbo em segundo plano rumo a 500 produtos reais...');
+  if (count < 500 && (s.cj_api_key || process.env.CJ_API_KEY)) {
+    logAutomation('Sistema Autônomo', 'sucesso', `Loja iniciada com ${count} produto(s) e CJ conectada — disparando Agente Turbo em segundo plano rumo a 500 produtos reais em PT-BR...`);
     startMassCatalogExpansion(500).catch((err) =>
       logAutomation('Sistema Autônomo', 'aviso', `Falha no auto-preenchimento inicial: ${err.message}`)
     );

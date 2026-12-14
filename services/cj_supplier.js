@@ -138,7 +138,8 @@ async function importFromCj({
       d.materialNameEn,
       d.productWeight,
       images.length,
-      settings.gemini_api_key
+      settings.gemini_api_key,
+      category
     );
     // Trava anti-inglês: nunca publica produto com título cru em inglês na vitrine!
     if (!enriched || !enriched.title || looksEnglish(enriched.title)) continue;
@@ -423,7 +424,131 @@ async function geminiTranslateEnToPt(text, geminiKey) {
   return '';
 }
 
-async function translateEnToPtReliable(text, geminiKey = '') {
+function localEcommerceTranslateEnToPt(raw, category = '') {
+  let s = String(raw || '').trim();
+  if (!s) return `Produto ${category || 'Destaque'}`.trim();
+
+  // Remove códigos de modelo/SKU no início (ex: "KP-221", "M90", "2024 New") e spam SEO
+  s = s
+    .replace(/\b[A-Z]{1,4}-?\d{2,5}[A-Z]?\b/g, ' ')
+    .replace(/\b(202[0-9]|best[- ]?selling|hot\s+sale|new\s+arrival|high[- ]?quality|ultra[- ]?long|factory\s+direct|dropshipping|wholesale|free\s+shipping|generation|effective|perfect|upgrade|upgraded)\b/gi, ' ');
+
+  // Frases compostas primeiro (ordem importa!)
+  const phrases = [
+    [/\bice cube mold\b|\bice tray\b/gi, 'Forma de Gelo'],
+    [/\bice maker\b/gi, 'Fazedor de Gelo'],
+    [/\bgarlic press\b|\bgarlic crusher\b/gi, 'Espremedor de Alho'],
+    [/\bonion chopper\b|\bvegetable cutter\b|\bvegetable chopper\b/gi, 'Triturador de Legumes'],
+    [/\bcoffee frother\b|\bmilk frother\b/gi, 'Misturador de Café e Leite'],
+    [/\bportable blender\b/gi, 'Liquidificador Portátil'],
+    [/\bsilicone mold\b/gi, 'Forma de Silicone'],
+    [/\bkitchen gadget\b/gi, 'Utensílio de Cozinha'],
+    [/\bled strip light\b|\bled strip\b/gi, 'Fita de LED'],
+    [/\bnight light\b/gi, 'Luminária Noturna'],
+    [/\bmotion sensor\b|\bsensor\b/gi, 'com Sensor'],
+    [/\bstorage organizer box\b|\bstorage organizer\b|\borganizer box\b/gi, 'Caixa Organizadora'],
+    [/\bcleaning brush\b|\bspin scrubber\b/gi, 'Escova de Limpeza'],
+    [/\bpet water fountain\b|\bwater fountain\b/gi, 'Bebedouro Fonte para Pets'],
+    [/\bpet toy\b|\bcat toy\b|\bdog toy\b/gi, 'Brinquedo para Pets'],
+    [/\bgrooming brush\b|\bpet brush\b|\bcat brush\b|\bdog brush\b/gi, 'Escova para Pets'],
+    [/\bdog leash\b|\bleash harness\b/gi, 'Guia e Peitoral para Cães'],
+    [/\bphone stand\b|\bphone holder\b|\bphone mount\b/gi, 'Suporte para Celular'],
+    [/\bphone box\b|\bphone case\b/gi, 'Suporte Impermeável para Celular'],
+    [/\busb hub\b/gi, 'Hub USB'],
+    [/\bwireless charger\b|\bcharger pad\b/gi, 'Carregador Sem Fio'],
+    [/\bbluetooth earbuds\b|\bwireless earbuds\b|\bearbuds\b/gi, 'Fone de Ouvido Bluetooth'],
+    [/\bsmart watch\b|\bsmartwatch\b/gi, 'Smartwatch'],
+    [/\bmini projector\b|\bprojector\b/gi, 'Mini Projetor'],
+    [/\bsecurity camera\b|\bwifi camera\b/gi, 'Câmera de Segurança Wi-Fi'],
+    [/\bmakeup organizer\b/gi, 'Organizador de Maquiagem'],
+    [/\bfacial cleansing brush\b|\bfacial brush\b/gi, 'Escova de Limpeza Facial'],
+    [/\bhair styling brush\b|\bhair dryer brush\b/gi, 'Escova Modeladora de Cabelo'],
+    [/\bnail lamp\b/gi, 'Cabine LED UV para Unhas'],
+    [/\bhair trimmer\b|\bbeard trimmer\b/gi, 'Aparador de Cabelo e Barba'],
+    [/\bcar vacuum cleaner\b|\bvacuum cleaner\b/gi, 'Aspirador de Pó Portátil'],
+    [/\bcar organizer\b/gi, 'Organizador para Carro'],
+    [/\btire inflator\b|\bair compressor\b/gi, 'Compressor de Ar Portátil'],
+    [/\bambient light\b/gi, 'Luz Ambiente LED'],
+    [/\bresistance band\b/gi, 'Faixa Elástica de Treino'],
+    [/\bjump rope\b/gi, 'Corda de Pular'],
+    [/\bmassage gun\b/gi, 'Pistola Massageadora'],
+    [/\bposture corrector\b/gi, 'Corretor Postural'],
+    [/\bwater bottle\b/gi, 'Garrafa de Água'],
+    [/\bslim wallet\b|\bwallet\b/gi, 'Carteira Slim'],
+    [/\bsunglasses\b/gi, 'Óculos de Sol'],
+    [/\blaptop backpack\b|\bbackpack\b/gi, 'Mochila para Notebook'],
+    [/\bcrossbody bag\b|\bshoulder bag\b/gi, 'Bolsa Transversal'],
+    [/\bdrawing tablet\b/gi, 'Lousa Mágica Digital Infantil'],
+    [/\bgalaxy projector\b|\bastronaut projector\b/gi, 'Projetor Galáxia LED'],
+    [/\beducational toy\b|\bmontessori\b/gi, 'Brinquedo Educativo Infantil'],
+    [/\bscrewdriver set\b|\bmini screwdriver\b/gi, 'Kit Chave de Fenda de Precisão'],
+    [/\bled flashlight\b|\bflashlight\b/gi, 'Lanterna LED Recarregável'],
+    [/\baroma diffuser\b|\bflame diffuser\b|\bhumidifier\b/gi, 'Umidificador e Difusor Aromático'],
+    [/\bdesk lamp\b/gi, 'Luminária de Mesa LED'],
+    [/\blaptop stand\b/gi, 'Suporte para Notebook'],
+    [/\bgaming mouse\b/gi, 'Mouse Gamer RGB'],
+    [/\bbluetooth speaker\b/gi, 'Caixa de Som Bluetooth'],
+    [/\bfm transmitter\b/gi, 'Transmissor FM Bluetooth Automotivo'],
+    [/\banti[- ]?slip mat\b|\bfloor mat\b|\bbath mat\b/gi, 'Tapete Antiderrapante Absorvente'],
+    [/\bturbo jet fan\b|\bhandheld fan\b|\bmini fan\b/gi, 'Mini Ventilador Portátil Turbo'],
+    [/\bice silk pad\b|\bcooling mat\b/gi, 'Tapete Gelado Refrescante'],
+    [/\bbutt[- ]?lifting\b|\bbutt pad\b/gi, 'Short Modelador'],
+  ];
+  for (const [rx, rep] of phrases) s = s.replace(rx, ` ${rep} `);
+
+  // Palavras individuais mais comuns
+  const words = [
+    [/\bwireless\b/gi, 'Sem Fio'], [/\bcordless\b/gi, 'Sem Fio'],
+    [/\bportable\b/gi, 'Portátil'], [/\brechargeable\b/gi, 'Recarregável'],
+    [/\bwaterproof\b/gi, 'Impermeável'], [/\bautomatic\b/gi, 'Automático'],
+    [/\belectric\b/gi, 'Elétrico'], [/\bmanual\b/gi, 'Manual'],
+    [/\bfoldable\b/gi, 'Dobrável'], [/\badjustable\b/gi, 'Ajustável'],
+    [/\bmultifunctional\b|\bmulti[- ]?purpose\b/gi, 'Multifuncional'],
+    [/\buniversal\b/gi, 'Universal'], [/\bprofessional\b/gi, 'Profissional'],
+    [/\bhousehold\b|\bhome\b/gi, 'Doméstico'], [/\bkitchen\b/gi, 'Cozinha'],
+    [/\bbathroom\b|\bshower\b/gi, 'Banheiro'], [/\bcar\b/gi, 'Automotivo'],
+    [/\bpet\b|\bdog\b|\bcat\b/gi, 'Pet'], [/\bwomen\b/gi, 'Feminino'],
+    [/\bmen\b/gi, 'Masculino'], [/\bkids\b|\bchildren\b/gi, 'Infantil'],
+    [/\bbaby\b/gi, 'Bebê'], [/\btravel\b/gi, 'Viagem'],
+    [/\boutdoor\b/gi, 'Externo'], [/\bindoor\b/gi, 'Interno'],
+    [/\bsilicone\b/gi, 'Silicone'], [/\bstainless steel\b/gi, 'Aço Inox'],
+    [/\baluminum\b/gi, 'Alumínio'], [/\bplastic\b/gi, 'Plástico'],
+    [/\bleather\b/gi, 'Couro'], [/\bpolarized\b/gi, 'Polarizado'],
+    [/\binteractive\b/gi, 'Interativo'], [/\babsorbent\b/gi, 'Absorvente'],
+    [/\bmagnetic\b/gi, 'Magnético'], [/\bdigital\b/gi, 'Digital'],
+    [/\bfitness\b|\bworkout\b|\btraining\b/gi, 'Fitness'], [/\bsports\b/gi, 'Esportivo'],
+    [/\bsummer\b/gi, 'Verão'], [/\bhandheld\b/gi, 'Portátil'],
+    [/\bgadget\b|\btool\b|\btools\b/gi, 'Acessório'], [/\bholder\b|\bstand\b|\brack\b/gi, 'Suporte'],
+    [/\bbox\b/gi, 'Caixa'], [/\bbag\b/gi, 'Bolsa'], [/\bmat\b/gi, 'Tapete'],
+    [/\bbrush\b/gi, 'Escova'], [/\bcleaner\b/gi, 'Limpador'], [/\bfan\b/gi, 'Ventilador'],
+    [/\blamp\b|\blight\b/gi, 'Luminária'], [/\bcharger\b/gi, 'Carregador'],
+    [/\badapter\b/gi, 'Adaptador'], [/\bdisplay\b/gi, 'Visor'], [/\bbattery\b/gi, 'Bateria'],
+    [/\btouch screen\b/gi, 'Tela Touch'], [/\bprotection\b|\bseal\b/gi, 'Proteção'],
+    [/\bfood grade\b/gi, 'Uso Alimentar'], [/\bpress\b/gi, 'Prensa'],
+    [/\bcrusher\b|\bchopper\b/gi, 'Triturador'], [/\bvegetables\b/gi, 'Legumes'],
+    [/\bonion\b/gi, 'Cebola'], [/\bgarlic\b/gi, 'Alho'], [/\bset\b|\bkit\b/gi, 'Kit'],
+    [/\bwith\b/gi, 'com'], [/\bfor\b/gi, 'para'], [/\band\b/gi, 'e'], [/\bwithout\b/gi, 'sem'],
+    [/\bthe\b|\bof\b|\bin\b|\bon\b|\bto\b/gi, ' '],
+  ];
+  for (const [rx, rep] of words) s = s.replace(rx, ` ${rep} `);
+
+  // Remove quaisquer palavras em inglês residuais conhecidas
+  s = s
+    .split(/\s+/)
+    .filter((w) => {
+      const lw = w.toLowerCase().replace(/[^a-z]/g, '');
+      return !lw || !ENGLISH_STOPWORDS.has(lw);
+    })
+    .join(' ');
+
+  s = cleanPortugueseTitle(s);
+  if (!s || s.length < 8) {
+    return `${category ? category.split('&')[0].trim() : 'Produto'} Premium Multiuso`;
+  }
+  return s;
+}
+
+async function translateEnToPtReliable(text, geminiKey = '', category = '') {
   const source = String(text || '').trim();
   if (!source) return '';
 
@@ -445,7 +570,8 @@ async function translateEnToPtReliable(text, geminiKey = '') {
     if (out && !looksEnglish(out)) return cleanPortugueseTitle(out);
   }
 
-  return '';
+  // 5. Fallback offline garantido (zero bloqueio de IP, 100% PT-BR!)
+  return localEcommerceTranslateEnToPt(source, category);
 }
 
 async function translateExistingEnglishProducts() {
@@ -537,7 +663,7 @@ Regra: aprove APENAS se o produto tiver apelo de venda real no Brasil e competit
   };
 }
 
-async function translateAndEnrichProduct(rawTitleEn, materialEn, weightG, photosCount, geminiKey) {
+async function translateAndEnrichProduct(rawTitleEn, materialEn, weightG, photosCount, geminiKey, category = '') {
   const fallbackTitle = String(rawTitleEn || 'Produto Importado').trim().slice(0, 95);
   const cleanMat = String(materialEn || 'Alta durabilidade')
     .replace(/[\[\]"]/g, '')
@@ -552,8 +678,8 @@ async function translateAndEnrichProduct(rawTitleEn, materialEn, weightG, photos
     .filter(Boolean)
     .join(', ') || 'Alta durabilidade';
 
-  // Tradução blindada multi-provedor (MyMemory -> Google Tradutor -> Gemini + limpeza PT-BR)
-  const ptTitleFast = (await translateEnToPtReliable(fallbackTitle, geminiKey)).slice(0, 82);
+  // Tradução blindada multi-provedor (clients5 -> MyMemory -> Google -> Gemini -> Offline PT-BR garantido!)
+  const ptTitleFast = (await translateEnToPtReliable(fallbackTitle, geminiKey, category)).slice(0, 82);
 
   return {
     title: ptTitleFast,

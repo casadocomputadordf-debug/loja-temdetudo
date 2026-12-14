@@ -263,31 +263,36 @@ async function importFromCj({
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// APENAS palavras estritamente em inglês (nunca colocar palavras usadas em português como bluetooth, kit, pet, fitness, silicone, smart, universal, display!)
 const ENGLISH_STOPWORDS = new Set([
-  'with', 'for', 'and', 'the', 'from', 'without', 'set', 'kit', 'pack', 'piece', 'pieces',
-  'wireless', 'bluetooth', 'portable', 'rechargeable', 'waterproof', 'automatic', 'electric',
-  'smart', 'foldable', 'adjustable', 'multifunctional', 'universal', 'professional',
-  'home', 'kitchen', 'car', 'pet', 'dog', 'cat', 'women', 'men', 'kids', 'baby', 'travel',
-  'outdoor', 'indoor', 'silicone', 'stainless', 'steel', 'plastic', 'leather', 'cotton',
-  'brush', 'cleaner', 'holder', 'stand', 'rack', 'box', 'bag', 'lamp', 'light', 'fan',
-  'earbuds', 'headphones', 'speaker', 'watch', 'charger', 'cable', 'adapter', 'mouse',
+  'with', 'for', 'and', 'the', 'from', 'without', 'piece', 'pieces', 'pack',
+  'wireless', 'portable', 'rechargeable', 'waterproof', 'automatic', 'electric',
+  'foldable', 'adjustable', 'multifunctional', 'professional', 'household',
+  'home', 'kitchen', 'bathroom', 'shower', 'women', 'men', 'kids', 'baby', 'travel',
+  'outdoor', 'indoor', 'stainless', 'steel', 'plastic', 'leather', 'cotton',
+  'brush', 'cleaner', 'holder', 'stand', 'rack', 'bag', 'lamp', 'light', 'lights', 'fan',
+  'earbuds', 'headphones', 'speaker', 'watch', 'charger', 'cable', 'adapter',
   'keyboard', 'camera', 'projector', 'humidifier', 'diffuser', 'blender', 'grinder',
   'trimmer', 'massager', 'vacuum', 'mop', 'sponge', 'towel', 'pillow', 'blanket',
   'glasses', 'sunglasses', 'wallet', 'backpack', 'necklace', 'bracelet', 'ring',
-  'toy', 'toys', 'game', 'gift', 'fitness', 'workout', 'training', 'rope', 'bottle',
+  'toy', 'toys', 'gift', 'workout', 'training', 'rope', 'bottle',
   'makeup', 'facial', 'hair', 'nail', 'skin', 'care', 'beauty', 'tool', 'tools',
-  'high', 'quality', 'new', 'hot', 'best', 'selling', 'design', 'style', 'color', 'size',
-  'gadget', 'summer', 'handheld', 'cold', 'generation', 'ice', 'cube', 'mold', 'household',
-  'maker', 'food', 'grade', 'press', 'tray', 'shower', 'phone', 'bathroom', 'case', 'seal',
+  'high', 'quality', 'new', 'best', 'selling', 'color', 'size',
+  'summer', 'handheld', 'cold', 'generation', 'ice', 'cube', 'mold',
+  'maker', 'food', 'grade', 'press', 'tray', 'phone', 'case', 'seal',
   'protection', 'touch', 'screen', 'slip', 'mat', 'absorbent', 'floor', 'garlic', 'crusher',
-  'onion', 'vegetables', 'organizer', 'storage', 'cover', 'battery', 'display', 'cordless',
+  'onion', 'vegetables', 'organizer', 'storage', 'cover', 'battery', 'cordless',
   'weighted', 'effective', 'perfect', 'transmitter', 'player', 'pad', 'silk', 'pants',
-  'panties', 'butt', 'lifting', 'handles', 'speed', 'sound', 'audio', 'latency', 'long',
+  'panties', 'butt', 'lifting', 'handles', 'speed', 'sound', 'latency', 'long',
+  'mug', 'cup', 'cups', 'stirring', 'mixing', 'coffee', 'milk', 'kettle', 'headlights',
+  'motorcycle', 'spotlight', 'roof', 'ceiling', 'balcony', 'aisle', 'snowflake', 'christmas',
+  'blackhead', 'pores', 'suction', 'washing', 'cleaning', 'toothbrush', 'nose', 'bracket',
+  'body', 'infrared', 'cabinet', 'stair', 'fence', 'step', 'working', 'strip', 'vehicle',
 ]);
 
 const PT_FUNCTION_WORDS = new Set([
   'de', 'da', 'do', 'dos', 'das', 'para', 'com', 'sem', 'em', 'na', 'no', 'nas', 'nos',
-  'por', 'pelo', 'pela', 'um', 'uma', 'ao', 'à', 'às', 'aos',
+  'por', 'pelo', 'pela', 'um', 'uma', 'ao', 'à', 'às', 'aos', 'e', 'ou',
 ]);
 
 function looksEnglish(text) {
@@ -303,7 +308,7 @@ function looksEnglish(text) {
   }
   if (enHits >= 2 && ptHits === 0) return true;
   if (enHits >= 3 && enHits > ptHits) return true;
-  if (enHits / words.length >= 0.28) return true;
+  if (enHits >= 2 && enHits / words.length >= 0.32) return true;
   return false;
 }
 
@@ -405,7 +410,7 @@ async function myMemoryTranslateEnToPt(text) {
 
 async function geminiTranslateEnToPt(text, geminiKey) {
   if (!geminiKey) return '';
-  const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  const models = ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
   const prompt = `Traduza e adapte este título de produto para português do Brasil comercial, natural e curto (máximo 65 caracteres, responda APENAS o título traduzido sem aspas):\n${String(text || '').slice(0, 200)}`;
   for (const model of models) {
     try {

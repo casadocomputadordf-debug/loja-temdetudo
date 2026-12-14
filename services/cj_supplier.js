@@ -265,7 +265,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ENGLISH_STOPWORDS = new Set([
   'with', 'for', 'and', 'the', 'from', 'without', 'set', 'kit', 'pack', 'piece', 'pieces',
   'wireless', 'bluetooth', 'portable', 'rechargeable', 'waterproof', 'automatic', 'electric',
-  'smart', 'mini', 'foldable', 'adjustable', 'multifunctional', 'universal', 'professional',
+  'smart', 'foldable', 'adjustable', 'multifunctional', 'universal', 'professional',
   'home', 'kitchen', 'car', 'pet', 'dog', 'cat', 'women', 'men', 'kids', 'baby', 'travel',
   'outdoor', 'indoor', 'silicone', 'stainless', 'steel', 'plastic', 'leather', 'cotton',
   'brush', 'cleaner', 'holder', 'stand', 'rack', 'box', 'bag', 'lamp', 'light', 'fan',
@@ -276,21 +276,33 @@ const ENGLISH_STOPWORDS = new Set([
   'toy', 'toys', 'game', 'gift', 'fitness', 'workout', 'training', 'rope', 'bottle',
   'makeup', 'facial', 'hair', 'nail', 'skin', 'care', 'beauty', 'tool', 'tools',
   'high', 'quality', 'new', 'hot', 'best', 'selling', 'design', 'style', 'color', 'size',
+  'gadget', 'summer', 'handheld', 'cold', 'generation', 'ice', 'cube', 'mold', 'household',
+  'maker', 'food', 'grade', 'press', 'tray', 'shower', 'phone', 'bathroom', 'case', 'seal',
+  'protection', 'touch', 'screen', 'slip', 'mat', 'absorbent', 'floor', 'garlic', 'crusher',
+  'onion', 'vegetables', 'organizer', 'storage', 'cover', 'battery', 'display', 'cordless',
+  'weighted', 'effective', 'perfect', 'transmitter', 'player', 'pad', 'silk', 'pants',
+  'panties', 'butt', 'lifting', 'handles', 'speed', 'sound', 'audio', 'latency', 'long',
+]);
+
+const PT_FUNCTION_WORDS = new Set([
+  'de', 'da', 'do', 'dos', 'das', 'para', 'com', 'sem', 'em', 'na', 'no', 'nas', 'nos',
+  'por', 'pelo', 'pela', 'um', 'uma', 'ao', 'à', 'às', 'aos',
 ]);
 
 function looksEnglish(text) {
   const s = String(text || '').trim();
   if (!s) return true;
-  // Se tiver acentos portugueses típicos, quase certamente já está em PT-BR
-  const hasPtAccents = /[áàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ]/.test(s);
   const words = s.toLowerCase().replace(/[^a-zà-ú0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
   let enHits = 0;
+  let ptHits = 0;
   for (const w of words) {
     if (ENGLISH_STOPWORDS.has(w)) enHits++;
+    if (PT_FUNCTION_WORDS.has(w)) ptHits++;
   }
-  if (!hasPtAccents && enHits >= 2) return true;
-  if (enHits >= 3 && enHits / words.length >= 0.3) return true;
+  if (enHits >= 2 && ptHits === 0) return true;
+  if (enHits >= 3 && enHits > ptHits) return true;
+  if (enHits / words.length >= 0.28) return true;
   return false;
 }
 
@@ -329,6 +341,27 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 6500) {
   }
 }
 
+async function clients5TranslateEnToPt(text) {
+  const clean = String(text || '').trim().slice(0, 260);
+  if (!clean) return '';
+  try {
+    const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=pt&q=${encodeURIComponent(clean)}`;
+    const r = await fetchWithTimeout(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      },
+    });
+    if (!r.ok) return '';
+    const d = await r.json();
+    const out = Array.isArray(d) ? (typeof d[0] === 'string' ? d[0] : Array.isArray(d[0]) ? d[0][0] : '') : '';
+    const trimmed = String(out || '').trim();
+    if (!trimmed || trimmed.toLowerCase() === clean.toLowerCase()) return '';
+    return trimmed;
+  } catch {
+    return '';
+  }
+}
+
 async function googleTranslateEnToPt(text) {
   const clean = String(text || '').trim().slice(0, 260);
   if (!clean) return '';
@@ -353,7 +386,8 @@ async function myMemoryTranslateEnToPt(text) {
   const clean = String(text || '').trim().slice(0, 260);
   if (!clean) return '';
   try {
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|pt-BR`;
+    // Passar parâmetro 'de' libera 50.000 chars/dia sem compartilhar cota anônima de IP do Render
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|pt-BR&de=contato@temdetudostore.com.br`;
     const r = await fetchWithTimeout(url, {
       headers: { 'User-Agent': 'TemDeTudoStore/1.0' },
     });
@@ -370,41 +404,48 @@ async function myMemoryTranslateEnToPt(text) {
 
 async function geminiTranslateEnToPt(text, geminiKey) {
   if (!geminiKey) return '';
-  try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`;
-    const prompt = `Traduza e adapte este título de produto para português do Brasil comercial, natural e curto (máximo 65 caracteres, responda APENAS o título traduzido sem aspas):\n${String(text || '').slice(0, 200)}`;
-    const r = await fetchWithTimeout(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-    }, 8000);
-    if (!r.ok) return '';
-    const d = await r.json();
-    return String(d?.candidates?.[0]?.content?.parts?.[0]?.text || '').replace(/^["']|["']$/g, '').trim();
-  } catch {
-    return '';
+  const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  const prompt = `Traduza e adapte este título de produto para português do Brasil comercial, natural e curto (máximo 65 caracteres, responda APENAS o título traduzido sem aspas):\n${String(text || '').slice(0, 200)}`;
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+      const r = await fetchWithTimeout(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+      }, 8000);
+      if (!r.ok) continue;
+      const d = await r.json();
+      const out = String(d?.candidates?.[0]?.content?.parts?.[0]?.text || '').replace(/^["']|["']$/g, '').trim();
+      if (out) return out;
+    } catch {}
   }
+  return '';
 }
 
 async function translateEnToPtReliable(text, geminiKey = '') {
   const source = String(text || '').trim();
   if (!source) return '';
 
-  // 1. Tenta MyMemory primeiro (não bloqueia IP de servidor Render!)
-  let out = await myMemoryTranslateEnToPt(source);
+  // 1. Tenta clients5 (Google dict-chrome-ex — rápido e limpo)
+  let out = await clients5TranslateEnToPt(source);
   if (out && !looksEnglish(out)) return cleanPortugueseTitle(out);
 
-  // 2. Fallback: Google Tradutor
+  // 2. Fallback: MyMemory com cota dedicada por e-mail
+  out = await myMemoryTranslateEnToPt(source);
+  if (out && !looksEnglish(out)) return cleanPortugueseTitle(out);
+
+  // 3. Fallback: Google Tradutor gtx
   out = await googleTranslateEnToPt(source);
   if (out && !looksEnglish(out)) return cleanPortugueseTitle(out);
 
-  // 3. Fallback: Gemini (se chave configurada)
+  // 4. Fallback: Gemini (tenta 2.5-flash-lite, 2.5-flash, 2.0-flash)
   if (geminiKey) {
     out = await geminiTranslateEnToPt(source, geminiKey);
     if (out && !looksEnglish(out)) return cleanPortugueseTitle(out);
   }
 
-  return cleanPortugueseTitle(out || source);
+  return '';
 }
 
 async function translateExistingEnglishProducts() {

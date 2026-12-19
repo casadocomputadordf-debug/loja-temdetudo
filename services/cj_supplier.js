@@ -57,6 +57,7 @@ function slugify(text) {
 
 async function importFromCj({
   keyword = 'pet water fountain',
+  searchPt = '',
   category = 'Pet Shop',
   limit = 4,
   page = 1,
@@ -145,14 +146,15 @@ async function importFromCj({
     // Trava anti-inglês: nunca publica produto com título cru em inglês na vitrine!
     if (!enriched || !enriched.title || looksEnglish(enriched.title)) continue;
 
-    // REGRA OBRIGATÓRIA REAL: consulta o preço REAL do mesmo modelo no varejo brasileiro (Mercado Livre / Amazon / Shopee via Buscapé) ANTES de cadastrar!
+    // REGRA OBRIGATÓRIA ABSOLUTA: consulta o preço REAL do mesmo modelo no varejo brasileiro (Mercado Livre / Amazon / Shopee via Buscapé) ANTES de cadastrar!
+    // ZERO EXCEÇÕES: se não houver prova de preço competitivo no Brasil (ou se o fornecedor for caro demais), BLOQUEIA!
     const liveCheck = await evaluateRealMarketPricing({
       title: enriched.title,
       costBrl: costCjBrl,
       minMarginPct: 25,
+      fallbackQueryPt: searchPt,
     });
-    if (!liveCheck.approved && !liveCheck.noMarketData) {
-      // Custo do fornecedor já é caro demais frente ao Mercado Livre/varejo BR -> BLOQUEIA!
+    if (!liveCheck.approved) {
       continue;
     }
 
@@ -973,25 +975,25 @@ async function startMassCatalogExpansion(targetTotal = 500) {
 
   // Pool equilibrado em 3 FAIXAS (👑 Linha Premium R$ 150-550 + ⭐ Intermediário R$ 50-150 + 🔥 Achadinhos até R$ 50)
   const megaPool = [
-    // 👑 LINHA PREMIUM / ALTO VALOR PERCEBIDO (R$ 150 – R$ 550) — Atrai clientes de ticket médio e alto!
-    { keyword: 'portable espresso coffee maker electric', category: 'Cozinha', minUsd: 22, maxUsd: 75, badge: '👑 Linha Premium' },
-    { keyword: 'smart projector 4k android wifi', category: 'Tech & Gadgets', minUsd: 28, maxUsd: 95, badge: '👑 Linha Premium' },
-    { keyword: 'robot vacuum cleaner mop smart', category: 'Casa & Decoração', minUsd: 25, maxUsd: 95, badge: '👑 Linha Premium' },
-    { keyword: '5 in 1 hot air styler brush set', category: 'Beleza & Cuidados', minUsd: 22, maxUsd: 75, badge: '👑 Linha Premium' },
-    { keyword: 'ipl laser hair removal cooling', category: 'Beleza & Cuidados', minUsd: 24, maxUsd: 80, badge: '👑 Linha Premium' },
-    { keyword: 'amoled smartwatch gps waterproof', category: 'Tech & Gadgets', minUsd: 20, maxUsd: 70, badge: '👑 Linha Premium' },
-    { keyword: '4k action camera waterproof sports', category: 'Tech & Gadgets', minUsd: 22, maxUsd: 75, badge: '👑 Linha Premium' },
-    { keyword: 'professional massage gun deep tissue', category: 'Saúde & Fitness', minUsd: 22, maxUsd: 70, badge: '👑 Linha Premium' },
-    { keyword: 'car jump starter air compressor power bank', category: 'Automotivo', minUsd: 24, maxUsd: 80, badge: '👑 Linha Premium' },
-    { keyword: 'automatic pet feeder camera wifi', category: 'Pet Shop', minUsd: 25, maxUsd: 85, badge: '👑 Linha Premium' },
-    { keyword: 'stainless steel cat water fountain', category: 'Pet Shop', minUsd: 18, maxUsd: 55, badge: '👑 Linha Premium' },
-    { keyword: 'mechanical gaming keyboard wireless rgb', category: 'Escritório & Setup', minUsd: 22, maxUsd: 75, badge: '👑 Linha Premium' },
-    { keyword: 'anc over ear bluetooth headphones', category: 'Tech & Gadgets', minUsd: 20, maxUsd: 65, badge: '👑 Linha Premium' },
-    { keyword: 'portable car refrigerator mini fridge', category: 'Automotivo', minUsd: 25, maxUsd: 85, badge: '👑 Linha Premium' },
-    { keyword: 'cordless electric spin scrubber pro', category: 'Casa & Decoração', minUsd: 20, maxUsd: 65, badge: '👑 Linha Premium' },
-    { keyword: 'handheld garment steamer pro', category: 'Casa & Decoração', minUsd: 20, maxUsd: 65, badge: '👑 Linha Premium' },
-    { keyword: 'smart door lock fingerprint wifi', category: 'Casa & Decoração', minUsd: 28, maxUsd: 95, badge: '👑 Linha Premium' },
-    { keyword: 'retro handheld game console linux', category: 'Infantil & Presentes', minUsd: 24, maxUsd: 75, badge: '👑 Linha Premium' },
+    // 👑 LINHA PREMIUM / ALTO VALOR PERCEBIDO (R$ 150 – R$ 550) — Cada nicho com busca PT-BR exata para comparar no mercado real!
+    { keyword: 'portable espresso coffee maker electric', searchPt: 'cafeteira espresso portatil', category: 'Cozinha', minUsd: 22, maxUsd: 75, badge: '👑 Linha Premium' },
+    { keyword: 'smart projector 4k android wifi', searchPt: 'mini projetor portatil', category: 'Tech & Gadgets', minUsd: 20, maxUsd: 55, badge: '👑 Linha Premium' },
+    { keyword: 'robot vacuum cleaner mop smart', searchPt: 'robo aspirador inteligente', category: 'Casa & Decoração', minUsd: 18, maxUsd: 55, badge: '👑 Linha Premium' },
+    { keyword: '5 in 1 hot air styler brush set', searchPt: 'escova secadora 5 em 1', category: 'Beleza & Cuidados', minUsd: 18, maxUsd: 55, badge: '👑 Linha Premium' },
+    { keyword: 'ipl laser hair removal cooling', searchPt: 'depilador laser ipl', category: 'Beleza & Cuidados', minUsd: 20, maxUsd: 65, badge: '👑 Linha Premium' },
+    { keyword: 'amoled smartwatch gps waterproof', searchPt: 'smartwatch amoled gps', category: 'Tech & Gadgets', minUsd: 18, maxUsd: 55, badge: '👑 Linha Premium' },
+    { keyword: '4k action camera waterproof sports', searchPt: 'camera acao 4k', category: 'Tech & Gadgets', minUsd: 18, maxUsd: 55, badge: '👑 Linha Premium' },
+    { keyword: 'professional massage gun deep tissue', searchPt: 'pistola massageadora profissional', category: 'Saúde & Fitness', minUsd: 18, maxUsd: 55, badge: '👑 Linha Premium' },
+    { keyword: 'car jump starter air compressor power bank', searchPt: 'auxiliar partida compressor ar carro', category: 'Automotivo', minUsd: 22, maxUsd: 70, badge: '👑 Linha Premium' },
+    { keyword: 'automatic pet feeder camera wifi', searchPt: 'alimentador automatico pet wifi', category: 'Pet Shop', minUsd: 22, maxUsd: 70, badge: '👑 Linha Premium' },
+    { keyword: 'stainless steel cat water fountain', searchPt: 'bebedouro fonte inox gatos', category: 'Pet Shop', minUsd: 14, maxUsd: 42, badge: '👑 Linha Premium' },
+    { keyword: 'mechanical gaming keyboard wireless rgb', searchPt: 'teclado mecanico sem fio rgb', category: 'Escritório & Setup', minUsd: 18, maxUsd: 60, badge: '👑 Linha Premium' },
+    { keyword: 'anc over ear bluetooth headphones', searchPt: 'headphone bluetooth anc', category: 'Tech & Gadgets', minUsd: 18, maxUsd: 55, badge: '👑 Linha Premium' },
+    { keyword: 'portable car refrigerator mini fridge', searchPt: 'mini geladeira automotiva portatil', category: 'Automotivo', minUsd: 22, maxUsd: 75, badge: '👑 Linha Premium' },
+    { keyword: 'cordless electric spin scrubber pro', searchPt: 'escova eletrica limpeza giratoria', category: 'Casa & Decoração', minUsd: 16, maxUsd: 48, badge: '👑 Linha Premium' },
+    { keyword: 'handheld garment steamer pro', searchPt: 'passadeira vapor portatil', category: 'Casa & Decoração', minUsd: 16, maxUsd: 48, badge: '👑 Linha Premium' },
+    { keyword: 'smart door lock fingerprint wifi', searchPt: 'fechadura digital biometria wifi', category: 'Casa & Decoração', minUsd: 24, maxUsd: 80, badge: '👑 Linha Premium' },
+    { keyword: 'retro handheld game console linux', searchPt: 'videogame portatil retro', category: 'Infantil & Presentes', minUsd: 18, maxUsd: 55, badge: '👑 Linha Premium' },
 
     // 🏆 TOP 40 MAIS VENDIDOS NO BRASIL (Shopee + Mercado Livre + Amazon BR) — Intermediários & Achadinhos!
     { keyword: 'mini thermal printer bluetooth', category: 'Tech & Gadgets', minUsd: 4, maxUsd: 25, badge: '🏆 Top Brasil' },
@@ -1090,6 +1092,7 @@ async function startMassCatalogExpansion(targetTotal = 500) {
           try {
             const res = await importFromCj({
               keyword: q.keyword,
+              searchPt: q.searchPt || '',
               category: q.category,
               limit: 12,
               page: 1 + round,

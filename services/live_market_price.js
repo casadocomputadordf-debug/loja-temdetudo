@@ -102,35 +102,62 @@ async function fetchBuscapeOffers(query) {
   }
 }
 
+const ACCESSORY_RX = /\b(controle\s+remoto|capa\s+para|pel[ií]cula|suporte\s+para|cabo\s+para|refil\s+para|filtro\s+para|bolsa\s+para|carregador\s+para|fonte\s+para)\b/i;
+
 /**
  * Consulta o preço REAL do mesmo modelo no varejo brasileiro (Mercado Livre / Amazon / Magalu / Shopee via Buscapé).
  * Retorna: { found, query, marketMin, marketCompetitive, marketMedian, offersCount, sampleOffers }
  */
-async function lookupBrazilMarketPrice(title, { useCache = true } = {}) {
-  const query = buildSearchQuery(title);
+async function lookupBrazilMarketPrice(title, { useCache = true, fallbackQueryPt = '' } = {}) {
+  // Quando há busca limpa em PT-BR (ex: "mini projetor portatil"), usa ela PRIMEIRO para evitar ruído de título traduzido!
+  const cleanFallback = fallbackQueryPt ? buildSearchQuery(fallbackQueryPt) : '';
+  const primaryQuery = buildSearchQuery(title);
+  const query = cleanFallback || primaryQuery;
   if (!query) return { found: false, query: '', offersCount: 0, sampleOffers: [] };
 
-  const cacheEntry = priceCache[query];
+  const cacheKey = `${query}|${primaryQuery}`.toLowerCase();
+  const cacheEntry = priceCache[cacheKey];
   const maxAgeMs = 7 * 24 * 60 * 60 * 1000; // 7 dias
   if (useCache && cacheEntry && Date.now() - (cacheEntry.ts || 0) < maxAgeMs) {
     return cacheEntry.data;
   }
 
+  let usedQuery = query;
   let offers = await fetchBuscapeOffers(query);
-  // Se a busca com 4 palavras voltou vazia, tenta com as 2-3 palavras principais
-  if (offers.length < 2 && query.split(' ').length > 2) {
-    const shorter = query.split(' ').slice(0, 2).join(' ');
-    offers = await fetchBuscapeOffers(shorter);
+
+  if (offers.length < 2 && primaryQuery && primaryQuery !== query) {
+    const fbOffers = await fetchBuscapeOffers(primaryQuery);
+    if (fbOffers.length > offers.length) {
+      offers = fbOffers;
+      usedQuery = primaryQuery;
+    }
+  }
+
+  // Se ainda voltou vazio, tenta com as 2 palavras principais
+  if (offers.length < 2 && usedQuery.split(' ').length > 2) {
+    const shorter = usedQuery.split(' ').slice(0, 2).join(' ');
+    const shOffers = await fetchBuscapeOffers(shorter);
+    if (shOffers.length > offers.length) {
+      offers = shOffers;
+      usedQuery = shorter;
+    }
+  }
+
+  // Remove acessórios avulsos (ex.: "controle remoto para projetor" a R$ 25) se o produto principal não for acessório
+  const titleIsAccessory = ACCESSORY_RX.test(String(title || ''));
+  if (!titleIsAccessory) {
+    const nonAcc = offers.filter((o) => !ACCESSORY_RX.test(o.name));
+    if (nonAcc.length >= 2) offers = nonAcc;
   }
 
   if (offers.length === 0) {
-    const empty = { found: false, query, offersCount: 0, sampleOffers: [] };
-    priceCache[query] = { ts: Date.now(), data: empty };
+    const empty = { found: false, query: usedQuery, offersCount: 0, sampleOffers: [] };
+    priceCache[cacheKey] = { ts: Date.now(), data: empty };
     return empty;
   }
 
-  // Pontua relevância do modelo comparado ao título original (evita comparar lanterna simples com kit industrial de R$ 500)
-  const qWords = new Set(normalizeWords(query));
+  // Pontua relevância do modelo comparado à busca usada
+  const qWords = new Set(normalizeWords(usedQuery));
   const scored = offers.map((o) => {
     const oWords = normalizeWords(o.name);
     let overlap = 0;
@@ -157,7 +184,7 @@ async function lookupBrazilMarketPrice(title, { useCache = true } = {}) {
 
   const result = {
     found: true,
-    query,
+    query: usedQuery,
     marketMin,
     marketCompetitive,
     marketMedian,
@@ -165,7 +192,7 @@ async function lookupBrazilMarketPrice(title, { useCache = true } = {}) {
     sampleOffers: trimmed.slice(0, 4).map((x) => ({ name: x.name.slice(0, 65), price: x.price })),
   };
 
-  priceCache[query] = { ts: Date.now(), data: result };
+  priceCache[cacheKey] = { ts: Date.now(), data: result };
   saveCache();
   return result;
 }
@@ -176,11 +203,11 @@ async function lookupBrazilMarketPrice(title, { useCache = true } = {}) {
  * 2. Se o fornecedor for caro demais para competir no mercado BR com margem mínima (>= 25% de margem bruta), REPROVA!
  * 3. Se for viável, define o preço final competitivo (nunca acima do mercado real BR).
  */
-async function evaluateRealMarketPricing({ title, costBrl, minMarginPct = 25 }) {
+async function evaluateRealMarketPricing({ title, costBrl, minMarginPct = 25, fallbackQueryPt = '' }) {
   const cost = Number(costBrl) || 0;
   if (cost <= 0) return { approved: false, reason: 'Custo de fornecedor inválido.' };
 
-  const market = await lookupBrazilMarketPrice(title);
+  const market = await lookupBrazilMarketPrice(title, { fallbackQueryPt });
   if (!market.found) {
     return { approved: false, noMarketData: true, market, reason: `Sem referência real de preço no varejo BR para "${market.query}".` };
   }

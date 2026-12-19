@@ -62,6 +62,7 @@
       <button class="nav-btn" onclick="showTab('products', this)">🛍️ Produtos (<span id="navProdCount">0</span>)</button>
       <button class="nav-btn" onclick="showTab('suppliers', this)">🇧🇷 Fornecedores BR (<span id="navSupCount">0</span>)</button>
       <button class="nav-btn" onclick="showTab('orders', this)">📦 Pedidos (<span id="navOrderCount">0</span>)</button>
+      <button class="nav-btn" onclick="showTab('growth', this)">🚀 Afiliados & VIP (<span id="navVipCount">0</span>)</button>
       <button class="nav-btn" onclick="showTab('campaigns', this)">📣 Campanhas IA (<span id="navCampCount">0</span>)</button>
       <button class="nav-btn" onclick="showTab('settings', this)">⚙️ Configurações & APIs</button>
       <div style="margin-top:auto; padding-top:20px; display:flex; flex-direction:column; gap:8px;">
@@ -275,6 +276,37 @@
           <table>
             <thead><tr><th>Código</th><th>Cliente</th><th>Total</th><th>Lucro Est.</th><th>Pagamento</th><th>Fulfillment</th><th>Rastreio</th><th>Ações</th></tr></thead>
             <tbody id="ordersTable"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 3B: GROWTH (AFILIADOS & LISTA VIP WHATSAPP) -->
+      <section id="tab-growth" class="tab">
+        <h1 style="margin-bottom:16px;">🚀 Estratégia de Crescimento (Afiliados & Grupo VIP)</h1>
+
+        <div class="panel" style="margin-bottom:18px; background:linear-gradient(135deg, #f0fdf4, #eff6ff); border:1px solid #bfdbfe;">
+          <h3 style="margin-bottom:8px;">🔗 Gerador de Link para Micro-Influenciadores (Comissão 15% por venda paga)</h3>
+          <p style="font-size:13px; color:var(--muted); margin-bottom:12px;">Gere um link exclusivo para cada criador de TikTok/Reels/Shorts. Toda venda feita por esse link fica registrada automaticamente aqui.</p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input type="text" id="affCodeInput" placeholder="Ex: joaotech, casadavivi, carlosauto" style="padding:10px 12px; border:1px solid var(--border); border-radius:8px; min-width:240px; flex:1;" oninput="updateAffLinkPreview()" />
+            <input type="text" id="affLinkOutput" readonly style="padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:#fff; min-width:280px; flex:2; font-family:monospace; font-size:12px;" />
+            <button type="button" class="btn btn-accent" onclick="copyAffLink()">📋 Copiar Link</button>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:18px; overflow-x:auto;">
+          <h3 style="margin-bottom:10px;">🏆 Ranking de Afiliados / Influenciadores</h3>
+          <table>
+            <thead><tr><th>Criador (?ref)</th><th>Cliques</th><th>Pedidos</th><th>Pagos</th><th>Faturamento Pago</th><th>Comissão (15%)</th></tr></thead>
+            <tbody id="affiliatesTable"></tbody>
+          </table>
+        </div>
+
+        <div class="panel" style="overflow-x:auto;">
+          <h3 style="margin-bottom:10px;">📲 Leads Capturados — Grupo VIP de Achadinhos (WhatsApp)</h3>
+          <table>
+            <thead><tr><th>Nome</th><th>WhatsApp</th><th>Origem</th><th>Data</th><th>Ação</th></tr></thead>
+            <tbody id="vipLeadsTable"></tbody>
           </table>
         </div>
       </section>

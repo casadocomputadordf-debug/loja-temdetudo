@@ -5,6 +5,24 @@ let visibleLimit = 24;
 let cart = JSON.parse(localStorage.getItem('tdt_cart') || '[]');
 let appliedCoupon = '';
 let selectedPayMethod = 'pix';
+let activeAffiliateRef = localStorage.getItem('tdt_ref') || '';
+
+// Captura automática de link de influenciador/afiliado (?ref=criador)
+(function captureAffiliateRef() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const ref = (params.get('ref') || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40);
+    if (ref) {
+      activeAffiliateRef = ref;
+      localStorage.setItem('tdt_ref', ref);
+      fetch('/api/affiliate/click', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref, path: window.location.pathname }),
+      }).catch(() => {});
+    }
+  } catch {}
+})();
 
 const fmtBRL = (v) =>
   Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -57,11 +75,92 @@ async function loadStore() {
   document.getElementById('storeName').textContent = storeConfig.name;
   document.getElementById('storeTagline').textContent = storeConfig.tagline;
   document.getElementById('announcementBar').innerHTML =
-    `⚡ Frete Grátis acima de ${fmtBRL(storeConfig.free_shipping_min)} • ${storeConfig.pix_discount_percent}% OFF no Pix • Cupom <strong>BEMVINDO10</strong> (10% OFF)`;
+    `⚡ Combo Automático: Leve 2 (-10% OFF) ou Leve 3+ (-15% OFF) • Frete Grátis acima de ${fmtBRL(storeConfig.free_shipping_min)} • ${storeConfig.pix_discount_percent}% OFF no Pix`;
 
+  renderTopVirals();
   renderCategories(data.categories);
   renderProducts();
   updateCartUI();
+}
+
+function renderTopVirals() {
+  const sec = document.getElementById('topViralsSection');
+  const grid = document.getElementById('topViralsGrid');
+  if (!sec || !grid || allProducts.length === 0) return;
+
+  // Seleciona os Top 5 Produtos-Isca (preço competitivo <= R$ 69,90, priorizando Áudio Magnético e itens com selo Mercado BR / Baratinho)
+  const viralIds = [];
+  const star = allProducts.find((p) => p.slug === 'magnetico-bluetooth-audio-01100' || /áudio magnético bluetooth/i.test(p.title));
+  if (star) viralIds.push(star);
+
+  const candidates = allProducts.filter(
+    (p) => (!star || p.id !== star.id) && p.price >= 24 && p.price <= 69.9 && (p.badge || '').includes('Mercado BR')
+  );
+  const fallback = allProducts.filter((p) => (!star || p.id !== star.id) && p.price >= 24 && p.price <= 69.9);
+  for (const p of [...candidates, ...fallback]) {
+    if (viralIds.length >= 5) break;
+    if (!viralIds.some((x) => x.id === p.id)) viralIds.push(p);
+  }
+
+  if (viralIds.length === 0) return;
+  sec.style.display = 'block';
+  grid.innerHTML = viralIds
+    .map((p) => {
+      const pixPrice = p.price * (1 - storeConfig.pix_discount_percent / 100);
+      return `
+        <article class="card" style="border:2px solid #f59e0b;">
+          <div class="card-img-wrap" onclick="openProduct(${p.id})">
+            <img src="${p.image_url}" alt="${p.title}" loading="lazy" />
+            <span class="card-badge" style="background:#f59e0b; color:#0f172a;">🔥 Viral #Top5</span>
+          </div>
+          <div class="card-body">
+            <div class="card-cat">${p.category}</div>
+            <div class="card-title" onclick="openProduct(${p.id})">${p.title}</div>
+            <div class="price-block">
+              <div class="compare-price">${fmtBRL(p.compare_at_price)}</div>
+              <div class="main-price">${fmtBRL(p.price)}</div>
+              <div class="pix-price">⚡ ${fmtBRL(pixPrice)} no Pix</div>
+              <div class="card-actions">
+                <button class="btn btn-accent" style="width:100%;" onclick="openProduct(${p.id})">Ver Combo →</button>
+              </div>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+async function submitVipLead(e) {
+  e.preventDefault();
+  const btn = document.getElementById('vipSubmitBtn');
+  const fb = document.getElementById('vipLeadFeedback');
+  const name = document.getElementById('vipNameInput')?.value?.trim() || '';
+  const whatsapp = document.getElementById('vipPhoneInput')?.value?.trim() || '';
+  btn.disabled = true;
+  btn.textContent = 'Liberando...';
+  try {
+    const r = await fetch('/api/vip-leads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, whatsapp, source: activeAffiliateRef ? `ref:${activeAffiliateRef}` : 'banner_vip' }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Erro ao cadastrar');
+    appliedCoupon = 'VIP10';
+    const cInp = document.getElementById('couponInput');
+    if (cInp) cInp.value = 'VIP10';
+    updateCartUI();
+    fb.style.display = 'block';
+    fb.textContent = `✅ ${d.message} (Cupom VIP10 já aplicado no seu carrinho!)`;
+    document.getElementById('vipLeadForm').style.display = 'none';
+  } catch (err) {
+    fb.style.display = 'block';
+    fb.textContent = `⚠️ ${err.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Liberar VIP10 →';
+  }
 }
 
 function renderCategories(categories) {
@@ -295,7 +394,22 @@ function openProduct(id) {
         <div class="pix-price" style="font-size:14px;">⚡ ${fmtBRL(pixPrice)} no Pix (${storeConfig.pix_discount_percent}% OFF) ou até 12x de ${fmtBRL(p.price / 12)}</div>
         ${variantsHtml}
 
-        <button class="btn btn-accent" style="width:100%; padding:14px; font-size:15px; margin:12px 0;" onclick="closeModal('productModal'); addToCart(${p.id}, true, selectedModalVariant);">
+        <div style="margin:12px 0; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:12px; padding:10px;">
+          <div style="font-size:12px; font-weight:800; color:#166534; margin-bottom:8px;">🎁 Economize levando em Combo (desconto automático):</div>
+          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;">
+            <button type="button" onclick="closeModal('productModal'); addToCart(${p.id}, true, selectedModalVariant, 1);" style="padding:8px 6px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; cursor:pointer; font-size:12px; font-weight:700;">
+              1 un.<br><span style="color:var(--primary);">${fmtBRL(p.price)}</span>
+            </button>
+            <button type="button" onclick="closeModal('productModal'); addToCart(${p.id}, true, selectedModalVariant, 2);" style="padding:8px 6px; border-radius:8px; border:2px solid #16a34a; background:#dcfce7; cursor:pointer; font-size:12px; font-weight:800; color:#14532d;">
+              🔥 2 un. (-10%)<br><span>${fmtBRL(p.price * 2 * 0.9)}</span>
+            </button>
+            <button type="button" onclick="closeModal('productModal'); addToCart(${p.id}, true, selectedModalVariant, 3);" style="padding:8px 6px; border-radius:8px; border:1px solid #16a34a; background:#fff; cursor:pointer; font-size:12px; font-weight:700; color:#166534;">
+              💎 3 un. (-15%)<br><span>${fmtBRL(p.price * 3 * 0.85)}</span>
+            </button>
+          </div>
+        </div>
+
+        <button class="btn btn-accent" style="width:100%; padding:14px; font-size:15px; margin:6px 0 12px;" onclick="closeModal('productModal'); addToCart(${p.id}, true, selectedModalVariant, 1);">
           🛒 Comprar Agora com Desconto
         </button>
 
@@ -326,17 +440,18 @@ function saveCart() {
   updateCartUI();
 }
 
-function addToCart(productId, openDrawer = false, variant = null) {
+function addToCart(productId, openDrawer = false, variant = null, qty = 1) {
   const p = allProducts.find((x) => x.id === productId);
   if (!p) return;
+  const addQty = Math.max(1, Number(qty) || 1);
   const vName = variant?.name || '';
   const vVid = variant?.vid || p.cj_vid || '';
   const vImg = variant?.image || p.image_url;
   const existing = cart.find((c) => c.product_id === productId && (c.cj_vid || '') === vVid);
-  if (existing) existing.quantity += 1;
-  else cart.push({ product_id: p.id, title: vName && vName !== 'Padrão' ? `${p.title} (${vName})` : p.title, price: p.price, image_url: vImg, quantity: 1, variant_name: vName, cj_vid: vVid });
+  if (existing) existing.quantity += addQty;
+  else cart.push({ product_id: p.id, title: vName && vName !== 'Padrão' ? `${p.title} (${vName})` : p.title, price: p.price, image_url: vImg, quantity: addQty, variant_name: vName, cj_vid: vVid });
   saveCart();
-  trackPixelEvent('AddToCart', { content_name: p.title, value: p.price, currency: 'BRL' });
+  trackPixelEvent('AddToCart', { content_name: p.title, value: p.price * addQty, currency: 'BRL' });
   if (openDrawer) toggleCart(true);
 }
 
@@ -350,13 +465,21 @@ function changeQty(productId, delta) {
 
 function getCartTotals() {
   const subtotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
-  let discount = 0;
-  if (appliedCoupon === 'BEMVINDO10') discount = subtotal * 0.1;
-  if (appliedCoupon === 'VIP15') discount = subtotal * 0.15;
+  const totalQty = cart.reduce((s, i) => s + i.quantity, 0);
+  let comboDiscount = 0;
+  if (totalQty >= 3) comboDiscount = subtotal * 0.15;
+  else if (totalQty === 2) comboDiscount = subtotal * 0.10;
+
+  let couponDiscount = 0;
+  const afterCombo = subtotal - comboDiscount;
+  if (appliedCoupon === 'BEMVINDO10' || appliedCoupon === 'VIP10') couponDiscount = afterCombo * 0.10;
+  if (appliedCoupon === 'VIP15') couponDiscount = afterCombo * 0.15;
+
+  const discountBeforePix = comboDiscount + couponDiscount;
   const shipping = subtotal === 0 || subtotal >= storeConfig.free_shipping_min ? 0 : 19.9;
-  const pixDiscount = selectedPayMethod === 'pix' ? (subtotal - discount) * (storeConfig.pix_discount_percent / 100) : 0;
-  const total = Math.max(0, subtotal - discount - pixDiscount + shipping);
-  return { subtotal, discount: discount + pixDiscount, shipping, total };
+  const pixDiscount = selectedPayMethod === 'pix' ? (subtotal - discountBeforePix) * (storeConfig.pix_discount_percent / 100) : 0;
+  const total = Math.max(0, subtotal - discountBeforePix - pixDiscount + shipping);
+  return { subtotal, comboDiscount, discount: discountBeforePix + pixDiscount, shipping, total };
 }
 
 function updateCartUI() {
@@ -395,18 +518,44 @@ function updateCartUI() {
 
   document.getElementById('cartSubtotal').textContent = fmtBRL(subtotal);
   document.getElementById('cartTotal').textContent = fmtBRL(total);
+
+  // Order Bump Relâmpago (aumenta o ticket médio sem gastar mais em tráfego)
+  const bumpEl = document.getElementById('cartOrderBump');
+  if (bumpEl) {
+    if (cart.length === 0) {
+      bumpEl.innerHTML = '';
+    } else {
+      const inCartIds = new Set(cart.map((c) => c.product_id));
+      const bumpProd = allProducts.find((p) => !inCartIds.has(p.id) && p.price >= 19 && p.price <= 36);
+      if (bumpProd) {
+        bumpEl.innerHTML = `
+          <div style="background:#fffbeb; border:2px dashed #f59e0b; border-radius:12px; padding:10px; display:flex; gap:10px; align-items:center;">
+            <img src="${bumpProd.image_url}" alt="${bumpProd.title}" style="width:52px; height:52px; border-radius:8px; object-fit:cover; background:#fff;" />
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:10px; font-weight:800; color:#b45309; text-transform:uppercase;">⚡ Oferta Relâmpago (+10% Combo!)</div>
+              <div style="font-size:12px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${bumpProd.title}</div>
+              <div style="font-size:13px; font-weight:800; color:#15803d;">${fmtBRL(bumpProd.price)}</div>
+            </div>
+            <button type="button" class="btn btn-accent" style="padding:7px 10px; font-size:12px;" onclick="addToCart(${bumpProd.id}, false)">+ Levar</button>
+          </div>
+        `;
+      } else {
+        bumpEl.innerHTML = '';
+      }
+    }
+  }
 }
 
 function applyCoupon() {
   const val = document.getElementById('couponInput').value.trim().toUpperCase();
   const fb = document.getElementById('couponFeedback');
-  if (val === 'BEMVINDO10' || val === 'VIP15') {
+  if (val === 'BEMVINDO10' || val === 'VIP10' || val === 'VIP15') {
     appliedCoupon = val;
     fb.textContent = `✅ Cupom ${val} aplicado com sucesso!`;
     fb.style.color = 'var(--accent-dark)';
   } else {
     appliedCoupon = '';
-    fb.textContent = 'Cupom inválido. Tente BEMVINDO10.';
+    fb.textContent = 'Cupom inválido. Tente BEMVINDO10 ou VIP10.';
     fb.style.color = 'var(--danger)';
   }
   updateCartUI();
@@ -474,6 +623,7 @@ async function submitOrder(e) {
   const payload = Object.fromEntries(fd.entries());
   payload.payment_method = selectedPayMethod;
   payload.coupon_code = appliedCoupon;
+  payload.affiliate_ref = activeAffiliateRef;
   payload.items = cart.map((c) => ({ product_id: c.product_id, quantity: c.quantity, variant_name: c.variant_name || '', cj_vid: c.cj_vid || '' }));
 
   try {

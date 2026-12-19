@@ -1,5 +1,6 @@
 const { db, getSettings, updateSettings, logAutomation } = require('../db');
 const { guardProductBeforeSave } = require('./market_guard');
+const { evaluateRealMarketPricing } = require('./live_market_price');
 
 const CJ_BASE = 'https://developers.cjdropshipping.com/api2.0/v1';
 
@@ -144,10 +145,23 @@ async function importFromCj({
     // Trava anti-inglês: nunca publica produto com título cru em inglês na vitrine!
     if (!enriched || !enriched.title || looksEnglish(enriched.title)) continue;
 
-    // REGRA OBRIGATÓRIA CAMADA 1 (Instantânea, zero 429): aplica tetos reais do mercado brasileiro ANTES de cadastrar!
+    // REGRA OBRIGATÓRIA REAL: consulta o preço REAL do mesmo modelo no varejo brasileiro (Mercado Livre / Amazon / Shopee via Buscapé) ANTES de cadastrar!
+    const liveCheck = await evaluateRealMarketPricing({
+      title: enriched.title,
+      costBrl: costCjBrl,
+      minMarginPct: 25,
+    });
+    if (!liveCheck.approved && !liveCheck.noMarketData) {
+      // Custo do fornecedor já é caro demais frente ao Mercado Livre/varejo BR -> BLOQUEIA!
+      continue;
+    }
+
+    // REGRA OBRIGATÓRIA CAMADA 1: limpeza de título/categoria e tetos de segurança
     const layer1 = guardProductBeforeSave({
       title: enriched.title,
+      category,
       cost_price: costCjBrl,
+      price: liveCheck.approved ? liveCheck.price : 0,
       photosCount: images.length,
       supplier_name: 'CJ Dropshipping (Real)',
       supplier_url: `https://app.cjdropshipping.com/product-detail.html?id=${pid}`,
@@ -155,37 +169,15 @@ async function importFromCj({
     });
     if (!layer1.approved) continue;
 
-    let costBrl = layer1.cost_price;
-    let salePrice = layer1.price;
-    let compareAt = layer1.compare_at_price;
-    let finalSupplierName = layer1.supplier_name;
-    let supplierUrl = layer1.supplier_url;
-    let finalBadge = layer1.badge || customBadge || `${images.length} Fotos Reais`;
+    let costBrl = costCjBrl;
+    let salePrice = liveCheck.approved ? Math.min(liveCheck.price, layer1.price) : layer1.price;
+    let compareAt = liveCheck.approved ? liveCheck.compare_at_price : layer1.compare_at_price;
+    let finalSupplierName = 'CJ Dropshipping (Real)';
+    let supplierUrl = `https://app.cjdropshipping.com/product-detail.html?id=${pid}`;
+    let finalBadge = liveCheck.approved ? '💎 Preço Mercado BR' : (layer1.badge || customBadge || `${images.length} Fotos Reais`);
 
-    // Se a Camada 1 não arbitrou automaticamente, passa também pela Camada 2 (Gemini) quando disponível
-    if (!layer1.arbitrated) {
-      const preCheck = await preValidateMarketAndSupplier(
-        enriched.title,
-        costCjBrl,
-        d.productWeight,
-        settings.gemini_api_key
-      );
-      if (!preCheck.approved) continue;
-      costBrl = preCheck.cost_brl;
-      salePrice = preCheck.sale_price;
-      compareAt = roundPrice(salePrice * 1.4);
-      if (preCheck.best_supplier !== 'CJ') {
-        const qEnc = encodeURIComponent(enriched.title.split(' ').slice(0, 5).join(' '));
-        const supUrls = {
-          'Shopee BR': `https://shopee.com.br/search?keyword=${qEnc}&sortBy=price`,
-          'Amazon BR': `https://www.amazon.com.br/s?k=${qEnc}&s=price-asc-rank`,
-          'AliExpress': `https://pt.aliexpress.com/wholesale?SearchText=${qEnc}&SortType=price_asc`,
-        };
-        finalSupplierName = `🏆 Melhor Fonte: ${preCheck.best_supplier}`;
-        supplierUrl = supUrls[preCheck.best_supplier] || supplierUrl;
-        finalBadge = '💎 Melhor Preço BR';
-      }
-    }
+    // Trava final: garante margem real mínima de 24% sobre o custo REAL do fornecedor (sem inventar custo falso!)
+    if (salePrice <= 0 || ((salePrice - costBrl) / salePrice) * 100 < 24) continue;
 
     const slug = `${slugify(enriched.title)}-${String(pid).slice(-5).toLowerCase()}`;
 
@@ -906,107 +898,45 @@ async function runTrendingWinnersCjAgent() {
   return { totalAdded, details };
 }
 
-// AGENTE 8 v2: Arbitrador Inteligente de Fornecedores & Preço de Mercado (CJ vs Amazon BR / Shopee / Mercado Livre)
-// Em vez de cancelar produtos onde a CJ é cara, detecta quando comprar no Brasil (Amazon/Shopee) é mais barato,
-// ajusta custo, preço competitivo e vincula o link direto da fonte mais barata!
+// AGENTE 2 (Arbitrador REAL de Preço & Mercado BR):
+// Consulta o preço REAL do mesmo modelo no varejo brasileiro (Mercado Livre / Amazon / Shopee via Buscapé):
+// - Se o custo do fornecedor não permite competir no preço real do Brasil, PAUSA o produto (active = 0)!
+// - Se for viável, ajusta o preço de venda para ficar competitivo com o mercado real BR!
 async function runCompetitivePricingSyncAgent() {
-  const settings = getSettings();
-  const geminiKey = (settings.gemini_api_key || process.env.GEMINI_API_KEY || '').trim();
   const products = db.prepare('SELECT * FROM products WHERE active = 1 ORDER BY id DESC LIMIT 120').all();
+  const updPrice = db.prepare('UPDATE products SET price = ?, compare_at_price = ?, badge = ? WHERE id = ?');
+  const pauseProd = db.prepare('UPDATE products SET active = 0 WHERE id = ?');
 
-  let switchedToBr = 0;
   let repriced = 0;
+  let pausedOutOfMarket = 0;
+  let checkedReal = 0;
 
-  if (geminiKey && products.length > 0) {
-    // Processa em lotes de 20 produtos por chamada Gemini (rápido e econômico)
-    const batchSize = 20;
-    const updBr = db.prepare(
-      'UPDATE products SET cost_price = ?, price = ?, compare_at_price = ?, supplier_name = ?, supplier_url = ?, badge = ? WHERE id = ?'
-    );
-    const updPrice = db.prepare('UPDATE products SET price = ?, compare_at_price = ? WHERE id = ?');
+  for (const p of products) {
+    const res = await evaluateRealMarketPricing({
+      title: p.title,
+      costBrl: Number(p.cost_price) || 0,
+      minMarginPct: 24,
+    });
+    if (res.market?.found) checkedReal++;
 
-    for (let i = 0; i < products.length; i += batchSize) {
-      const chunk = products.slice(i, i + batchSize);
-      const listStr = chunk
-        .map((p) => `ID:${p.id} | ${p.title} | Custo_CJ: R$${Number(p.cost_price).toFixed(2)} | Venda_Atual: R$${Number(p.price).toFixed(2)}`)
-        .join('\n');
-
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`;
-        const prompt = `Você é um especialista em precificação e arbitragem de e-commerce no Brasil comparando TODAS as principais fontes: Amazon BR, Shopee BR, AliExpress, Mercado Livre e CJ Dropshipping.
-Analise os produtos abaixo. Para cada um, escolha o MELHOR fornecedor (mais barato e confiável) entre "Shopee BR", "Amazon BR", "AliExpress", "Mercado Livre" ou "CJ", estime o menor custo real de compra ("best_cost") e defina um "competitive_price" lucrativo e competitivo no Brasil (pelo menos 1.55x o best_cost).
-
-Produtos:
-${listStr}
-
-Responda APENAS um array JSON válido:
-[{"id": 123, "best_supplier": "Shopee BR" | "Amazon BR" | "AliExpress" | "Mercado Livre" | "CJ", "best_cost": 22.0, "competitive_price": 45.9}]`;
-
-        const resp = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-        });
-        const data = await resp.json();
-        const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const m = txt.match(/\[[\s\S]*\]/);
-        if (m) {
-          const results = JSON.parse(m[0]);
-          const byId = Object.fromEntries(chunk.map((p) => [p.id, p]));
-          for (const item of results) {
-            const orig = byId[Number(item.id)];
-            if (!orig) continue;
-            const compPrice = roundPrice(Number(item.competitive_price) || orig.price);
-            const bestSup = String(item.best_supplier || 'CJ');
-            const bestCost = Number(item.best_cost);
-
-            if (bestSup !== 'CJ' && bestCost > 5 && bestCost < orig.cost_price * 0.9) {
-              const newCost = Number(bestCost.toFixed(2));
-              const finalPrice = Math.max(roundPrice(newCost * 1.6), compPrice);
-              const q = encodeURIComponent(orig.title.split(' ').slice(0, 5).join(' '));
-              const supUrls = {
-                'Amazon BR': `https://www.amazon.com.br/s?k=${q}&s=price-asc-rank`,
-                'Shopee BR': `https://shopee.com.br/search?keyword=${q}&sortBy=price`,
-                'AliExpress': `https://pt.aliexpress.com/wholesale?SearchText=${q}&SortType=price_asc`,
-                'Mercado Livre': `https://lista.mercadolivre.com.br/${q.replace(/%20/g, '-')}_OrderId_PRICE`,
-              };
-              updBr.run(
-                newCost,
-                finalPrice,
-                roundPrice(finalPrice * 1.4),
-                `🏆 Melhor Fonte: ${bestSup}`,
-                supUrls[bestSup] || supUrls['Shopee BR'],
-                '💎 Melhor Preço',
-                orig.id
-              );
-              switchedToBr++;
-              repriced++;
-            } else if (compPrice > orig.cost_price * 1.35 && Math.abs(compPrice - orig.price) > 2) {
-              updPrice.run(compPrice, roundPrice(compPrice * 1.4), orig.id);
-              repriced++;
-            }
-          }
-        }
-      } catch {}
-    }
-  } else {
-    // Fallback sem Gemini
-    const upd = db.prepare('UPDATE products SET price = ?, compare_at_price = ? WHERE id = ?');
-    for (const p of products) {
-      const target = competitivePriceFromCost(Number(p.cost_price) || 20);
-      if (Math.abs(p.price - target) > 0.5) {
-        upd.run(target, roundPrice(target * 1.4), p.id);
+    if (!res.approved && !res.noMarketData) {
+      pauseProd.run(p.id);
+      pausedOutOfMarket++;
+    } else if (res.approved) {
+      if (Math.abs(Number(p.price) - res.price) >= 1) {
+        updPrice.run(res.price, res.compare_at_price, '💎 Preço Mercado BR', p.id);
         repriced++;
       }
     }
+    await sleep(180);
   }
 
   logAutomation(
-    'Agente 8 (Arbitragem Mercado)',
+    'Agente 2 (Comparador Real Mercado BR)',
     'sucesso',
-    `${products.length} produto(s) auditado(s): ${switchedToBr} migrado(s) para compra mais barata no Brasil (Amazon/Shopee) e ${repriced} preço(s) otimizado(s) para competir no mercado!`
+    `${products.length} produto(s) auditado(s) (${checkedReal} comparados ao vivo no varejo BR): ${repriced} preço(s) ajustado(s) ao mercado real e ${pausedOutOfMarket} item(ns) fora de mercado pausado(s).`
   );
-  return { audited: products.length, switchedToBr, repriced };
+  return { audited: products.length, checkedReal, repriced, pausedOutOfMarket };
 }
 
 // Estado global do Agente Turbo em Massa (roda em segundo plano sem travar HTTP)

@@ -177,22 +177,74 @@ async function refreshAll() {
             .map((o) => {
               const phone = o.customer_phone.replace(/\D/g, '');
               const waText = encodeURIComponent(`Olá ${o.customer_name}! Seu pedido ${o.order_code} está com status: ${o.fulfillment_status}. Rastreio: ${o.tracking_code || 'em geração'}.`);
+              const firstTitle = (o.items && o.items[0]?.product_title) || '';
+              const qSearch = encodeURIComponent(firstTitle.split(' ').slice(0, 5).join(' '));
+              const refBadge = o.affiliate_ref ? `<span class="pill pill-ok" style="margin-top:4px; display:inline-block;">@${o.affiliate_ref}</span>` : '';
               return `
                 <tr>
-                  <td><strong>${o.order_code}</strong><div style="font-size:11px; color:var(--muted);">${o.created_at}</div></td>
+                  <td><strong>${o.order_code}</strong><div style="font-size:11px; color:var(--muted);">${o.created_at}</div>${refBadge}</td>
                   <td>${o.customer_name}<div style="font-size:11px; color:var(--muted);">${o.address_city || ''}/${o.address_state || ''}</div></td>
                   <td><strong>${fmtBRL(o.total)}</strong></td>
                   <td style="color:var(--accent-dark); font-weight:700;">+${fmtBRL(o.estimated_profit)}</td>
                   <td><span class="pill ${o.payment_status === 'pago' ? 'pill-ok' : 'pill-warn'}">${o.payment_status}</span></td>
                   <td><span class="pill pill-info">${o.fulfillment_status}</span></td>
                   <td><code>${o.tracking_code || '-'}</code></td>
-                  <td style="display:flex; gap:6px; flex-wrap:wrap;">
-                    ${o.fulfillment_status !== 'enviado_fornecedor' && o.fulfillment_status !== 'entregue' ? `<button class="btn btn-accent" style="padding:5px 9px; font-size:12px;" onclick="fulfillOrder(${o.id})">⚡ Despachar</button>` : ''}
-                    <a class="btn btn-outline" style="padding:5px 9px; font-size:12px;" target="_blank" href="https://wa.me/55${phone}?text=${waText}">📲 WhatsApp</a>
+                  <td style="display:flex; gap:5px; flex-wrap:wrap;">
+                    ${o.fulfillment_status !== 'enviado_fornecedor' && o.fulfillment_status !== 'entregue' ? `<button class="btn btn-accent" style="padding:5px 9px; font-size:11px;" onclick="fulfillOrder(${o.id})">⚡ Despachar CJ</button>` : ''}
+                    ${qSearch ? `<a class="btn btn-outline" style="padding:5px 8px; font-size:11px;" target="_blank" href="https://pt.aliexpress.com/wholesale?SearchText=${qSearch}&SortType=price_asc" title="Comprar mais barato no AliExpress">🟠 AliExpress</a>` : ''}
+                    ${qSearch ? `<a class="btn btn-outline" style="padding:5px 8px; font-size:11px;" target="_blank" href="https://shopee.com.br/search?keyword=${qSearch}&sortBy=price" title="Comprar mais barato na Shopee BR">🛍️ Shopee</a>` : ''}
+                    <a class="btn btn-outline" style="padding:5px 8px; font-size:11px;" target="_blank" href="https://wa.me/55${phone}?text=${waText}">📲 WhatsApp</a>
                   </td>
                 </tr>`;
             })
             .join('');
+
+    // Growth: Afiliados & VIP Leads
+    const navVip = document.getElementById('navVipCount');
+    if (navVip) navVip.textContent = data.stats.vip_leads_total || 0;
+
+    const affTable = document.getElementById('affiliatesTable');
+    if (affTable) {
+      const affs = data.affiliates || [];
+      affTable.innerHTML =
+        affs.length === 0
+          ? `<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:18px;">Nenhum clique ou venda de afiliado ainda. Gere um link acima e envie para seus criadores!</td></tr>`
+          : affs
+              .map(
+                (a) => `
+              <tr>
+                <td><strong>@${a.ref_code}</strong></td>
+                <td>${a.clicks}</td>
+                <td>${a.total_orders}</td>
+                <td><span class="pill pill-ok">${a.paid_orders}</span></td>
+                <td><strong>${fmtBRL(a.paid_revenue)}</strong></td>
+                <td style="color:var(--accent-dark); font-weight:800;">${fmtBRL(a.commission_15)}</td>
+              </tr>`
+              )
+              .join('');
+    }
+
+    const vipTable = document.getElementById('vipLeadsTable');
+    if (vipTable) {
+      const leads = data.vip_leads || [];
+      vipTable.innerHTML =
+        leads.length === 0
+          ? `<tr><td colspan="5" style="text-align:center; color:var(--muted); padding:18px;">Nenhum lead VIP capturado ainda. O banner já está ativo na loja!</td></tr>`
+          : leads
+              .map((l) => {
+                const msg = encodeURIComponent(`Olá ${l.name || ''}! Bem-vindo(a) à Lista VIP de Achadinhos da TemDeTudo! Seu cupom de 10% OFF é VIP10.`);
+                return `
+              <tr>
+                <td><strong>${l.name || 'Visitante'}</strong></td>
+                <td>${l.whatsapp}</td>
+                <td><span class="pill pill-info">${l.source || 'loja'}</span></td>
+                <td>${l.created_at}</td>
+                <td><a class="btn btn-accent" style="padding:4px 9px; font-size:11px;" target="_blank" href="https://wa.me/55${l.whatsapp}?text=${msg}">📲 Enviar Oferta</a></td>
+              </tr>`;
+              })
+              .join('');
+    }
+    if (typeof updateAffLinkPreview === 'function') updateAffLinkPreview();
 
     // Campaigns
     document.getElementById('campaignsList').innerHTML =
@@ -469,6 +521,22 @@ function copyCamp(idx) {
   const text = document.getElementById(`campText-${idx}`).textContent;
   navigator.clipboard.writeText(text);
   alert('Texto da campanha copiado!');
+}
+
+function updateAffLinkPreview() {
+  const inp = document.getElementById('affCodeInput');
+  const out = document.getElementById('affLinkOutput');
+  if (!out) return;
+  const code = (inp?.value || 'criador1').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'criador1';
+  out.value = `${window.location.origin}/?ref=${code}`;
+}
+
+function copyAffLink() {
+  updateAffLinkPreview();
+  const out = document.getElementById('affLinkOutput');
+  if (!out || !out.value) return;
+  navigator.clipboard.writeText(out.value);
+  alert(`✅ Link copiado: ${out.value}`);
 }
 
 if (adminPassword) enterAdmin();

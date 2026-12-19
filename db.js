@@ -111,7 +111,26 @@ db.exec(`
     notes TEXT DEFAULT '',
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
   );
+
+  CREATE TABLE IF NOT EXISTS vip_leads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT DEFAULT '',
+    whatsapp TEXT NOT NULL,
+    source TEXT DEFAULT 'loja',
+    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE TABLE IF NOT EXISTS affiliate_clicks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ref_code TEXT NOT NULL,
+    landing_path TEXT DEFAULT '/',
+    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+  );
 `);
+
+try {
+  db.exec("ALTER TABLE orders ADD COLUMN affiliate_ref TEXT DEFAULT ''");
+} catch {}
 
 // Pré-popula diretório inicial de fornecedores/hubs nacionais verificados
 const supCount = db.prepare('SELECT COUNT(*) as c FROM suppliers').get().c;

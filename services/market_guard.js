@@ -1,45 +1,183 @@
-// GUARDIÃO DE PREÇO & MERCADO BR (Camada 1 Instantânea + Camada 2 Fila Lenta)
-// Regra absoluta: NENHUM produto (CJ, CSV ou Manual) entra na loja sem passar por este filtro!
+// GUARDIÃO DE PREÇO, NOME, CATEGORIA & MERCADO BR (Camada 1 Instantânea + Log Obrigatório)
+// Regra absoluta: NENHUM produto (CJ, CSV, Robô ou Manual) entra na loja sem passar por esta conferência!
+const fs = require('fs');
+const path = require('path');
+
+const AUDIT_LOG_PATH = path.join(__dirname, '..', 'data', 'pre_publish_audit.log');
 
 function roundPrice(val) {
   const rounded = Math.max(19, Math.ceil(val / 2) * 2) - 0.10;
   return Number(rounded.toFixed(2));
 }
 
-// CAMADA 1: Tabela de tetos reais do mercado brasileiro (Shopee BR / Amazon BR / Mercado Livre)
+function appendPrePublishLog(entry) {
+  try {
+    const dir = path.dirname(AUDIT_LOG_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const line = `[${new Date().toISOString()}] [${entry.decision}] ${entry.title} | Custo: R$ ${Number(entry.cost || 0).toFixed(2)} | Venda: R$ ${Number(entry.price || 0).toFixed(2)} | Fonte: ${entry.supplier || '-'} | Ref Mercado: ${entry.marketRef || 'Regra Geral'} | Motivo: ${entry.reason}\n`;
+    fs.appendFileSync(AUDIT_LOG_PATH, line, 'utf8');
+  } catch {}
+}
+
+// CAMADA 1: Tabela de tetos reais do mercado brasileiro (Shopee BR / Mercado Livre / Amazon BR / AliExpress / Atacado)
 // Roda em < 1ms para 5.000+ produtos, ZERO limite de API, nunca dá 429!
 const MARKET_CAP_RULES = [
   { rx: /suporte.*(notebook|laptop)|dissipa.*alumínio/i, maxSale: 29.90, brCost: 12.00, sup: 'Shopee BR' },
   { rx: /corretor.*postur|cinto.*postur|cinta.*postur|anti-jubarte/i, maxSale: 35.90, brCost: 17.50, sup: 'Shopee BR' },
   { rx: /suporte.*(celular|telefone|carro|veicular|montagem)/i, maxSale: 29.90, brCost: 13.00, sup: 'Shopee BR' },
   { rx: /capa.*(celular|silicone|iphone|airpods|estojo)/i, maxSale: 24.90, brCost: 9.50, sup: 'Shopee BR' },
+  { rx: /capa.*assento.*(automot|carro)|protetor.*banco.*carro/i, maxSale: 79.90, brCost: 38.00, sup: 'Shopee BR' },
   { rx: /cabo|organizador.*cabo|adaptador.*usb|hub.*usb/i, maxSale: 34.90, brCost: 14.00, sup: 'Shopee BR' },
-  { rx: /espremedor.*alho|triturador.*alho|cortador.*(cebola|legumes|vegetais)/i, maxSale: 35.90, brCost: 16.00, sup: 'Shopee BR' },
+  { rx: /espremedor.*alho|triturador.*alho|cortador.*(cebola|legumes|vegetais|cozinha|tomate)|fatiador.*legumes|descascador.*ralador|tesoura.*cozinha/i, maxSale: 39.90, brCost: 17.00, sup: 'Shopee BR' },
+  { rx: /m[aá]quina.*biscoito/i, maxSale: 49.90, brCost: 22.00, sup: 'Shopee BR' },
   { rx: /forma.*gelo|molde.*silicone|espátula|utensílio.*silicone/i, maxSale: 27.90, brCost: 11.00, sup: 'Shopee BR' },
   { rx: /espumador.*leite|misturador.*café|mini.*mixer/i, maxSale: 31.90, brCost: 14.00, sup: 'Shopee BR' },
+  { rx: /moedor.*caf[eé]|coffee.*bean|gr[aã]os.*caf[eé]/i, maxSale: 69.90, brCost: 32.00, sup: 'AliExpress' },
+  { rx: /balan[cç]a.*(digital|cozinha|precis[aã]o)/i, maxSale: 39.90, brCost: 18.00, sup: 'Shopee BR' },
+  { rx: /selador.*(saco|v[aá]cuo|embalagem)/i, maxSale: 39.90, brCost: 17.00, sup: 'Shopee BR' },
   { rx: /abajur.*bola.*cristal|esfera.*cristal/i, maxSale: 45.90, brCost: 22.00, sup: 'Amazon BR' },
-  { rx: /luminária.*(sensor|noturna|mesa|clipe|degrau|solar)|fita.*led/i, maxSale: 39.90, brCost: 18.00, sup: 'Shopee BR' },
-  { rx: /garrafa.*(água|térmica|esportiva)|squeeze/i, maxSale: 41.90, brCost: 19.00, sup: 'Shopee BR' },
-  { rx: /escova.*(gato|cão|pet|pelos)|rolo.*pelos/i, maxSale: 31.90, brCost: 14.00, sup: 'Shopee BR' },
-  { rx: /bola.*(cães|cachorro|pet|mordedora)|brinquedo.*(cão|gato|pet)/i, maxSale: 29.90, brCost: 12.50, sup: 'Shopee BR' },
-  { rx: /coleira|trela|guia.*(cães|pet|retrátil)|arnês|peitoral.*cão/i, maxSale: 49.90, brCost: 22.00, sup: 'Shopee BR' },
-  { rx: /alimentador.*gravidade|dispensador.*água.*gravidade/i, maxSale: 69.90, brCost: 35.00, sup: 'Shopee BR' },
-  { rx: /óculos.*(sol|polarizado)/i, maxSale: 39.90, brCost: 17.00, sup: 'Shopee BR' },
-  { rx: /carteira.*(rfid|slim|cartão)/i, maxSale: 35.90, brCost: 16.00, sup: 'Shopee BR' },
-  { rx: /faixa.*(resistência|elástica|treino)|corda.*pular/i, maxSale: 33.90, brCost: 14.50, sup: 'Shopee BR' },
-  { rx: /ice.*roller|rolo.*facial|escova.*limpeza.*facial/i, maxSale: 29.90, brCost: 12.00, sup: 'Shopee BR' },
-  { rx: /organizador.*(maquiagem|bolsa|cabos|caixa|armário|carro)/i, maxSale: 43.90, brCost: 19.50, sup: 'Shopee BR' },
-  { rx: /lousa.*(mágica|lcd)|tablet.*desenho|prancheta.*desenho/i, maxSale: 33.90, brCost: 15.00, sup: 'Shopee BR' },
-  { rx: /lanterna.*(led|chaveiro|recarregável)|chave.*fenda|conjunto.*chaves/i, maxSale: 39.90, brCost: 17.50, sup: 'Shopee BR' },
-  { rx: /mini.*ventilador|ventilador.*(portátil|pescoço)/i, maxSale: 49.90, brCost: 23.00, sup: 'Shopee BR' },
-  { rx: /liquidificador.*portátil|mini.*liquidificador/i, maxSale: 55.90, brCost: 27.00, sup: 'Shopee BR' },
+  { rx: /projetor.*(gal[aá]xia|astronauta|estrelas|led)/i, maxSale: 79.90, brCost: 36.00, sup: 'Shopee BR' },
+  { rx: /lumin[aá]ria|fita.*led|l[aâ]mpada.*(led|sensor|noturna|parede)/i, maxSale: 49.90, brCost: 22.00, sup: 'Shopee BR' },
+  { rx: /garrafa.*([aá]gua|t[eé]rmica|esportiva)|squeeze|copo.*t[eé]rmico/i, maxSale: 45.90, brCost: 21.00, sup: 'Shopee BR' },
+  { rx: /escova.*(gato|c[aã]o|pet|pelos)|rolo.*pelos/i, maxSale: 31.90, brCost: 14.00, sup: 'Shopee BR' },
+  { rx: /bola.*(c[aã]es|cachorro|pet|mordedora)|brinquedo.*(c[aã]o|gato|pet)/i, maxSale: 29.90, brCost: 12.50, sup: 'Shopee BR' },
+  { rx: /coleira|trela|guia.*(c[aã]es|pet|retr[aá]til)|arn[eê]s|peitoral.*c[aã]o/i, maxSale: 49.90, brCost: 22.00, sup: 'Shopee BR' },
+  { rx: /poop.*scooper|coletor.*fezes|p[aá].*pet|tapete.*pet/i, maxSale: 45.90, brCost: 20.00, sup: 'Shopee BR' },
+  { rx: /pet.*clipper|tosa.*pet|tosador.*pet|m[aá]quina.*tosa/i, maxSale: 65.90, brCost: 30.00, sup: 'Shopee BR' },
+  { rx: /alimentador.*gravidade|dispensador.*[aá]gua|bebedouro.*pet|tigela.*[aá]gua.*pet/i, maxSale: 59.90, brCost: 28.00, sup: 'Shopee BR' },
+  { rx: /[oó]culos.*(sol|polarizado)/i, maxSale: 39.90, brCost: 17.00, sup: 'Shopee BR' },
+  { rx: /carteira.*(rfid|slim|cart[aã]o)/i, maxSale: 35.90, brCost: 16.00, sup: 'Shopee BR' },
+  { rx: /bolsa.*(viagem|eletr[oô]nicos|higiene|n[eé]cessaire|organizador|transversal|pequena|laptop)|al[cç]a.*bolsa/i, maxSale: 54.90, brCost: 24.00, sup: 'Shopee BR' },
+  { rx: /mochila/i, maxSale: 79.90, brCost: 38.00, sup: 'Shopee BR' },
+  { rx: /faixa.*(resist[eê]ncia|el[aá]stica|treino)|corda.*pular|kit.*resist[eê]ncia|rolo.*massagem|libera[cç][aã]o.*f[aá]scia/i, maxSale: 45.90, brCost: 20.00, sup: 'Shopee BR' },
+  { rx: /ice.*roller|rolo.*facial|escova.*limpeza.*facial|limpador.*facial|removedor.*(cravo|poro)|suc[cç][aã]o.*cravo|instrumento.*poro|limpeza.*poros|delineador|spray.*remo[cç][aã]o/i, maxSale: 49.90, brCost: 22.00, sup: 'Shopee BR' },
+  { rx: /curler|curling.*iron|modelador.*cachos|chapinha|alisador|escova.*secadora|babyliss/i, maxSale: 65.90, brCost: 30.00, sup: 'Shopee BR' },
+  { rx: /papa-?bolinhas|clothes.*ball|fur.*ball/i, maxSale: 45.90, brCost: 20.00, sup: 'Shopee BR' },
+  { rx: /receptor.*bluetooth|mp3.*automotivo/i, maxSale: 39.90, brCost: 16.00, sup: 'Shopee BR' },
+  { rx: /carregador.*sem.*fio/i, maxSale: 69.90, brCost: 32.00, sup: 'Shopee BR' },
+  { rx: /power\s*bank.*20\.?000/i, maxSale: 89.90, brCost: 42.00, sup: 'Shopee BR' },
+  { rx: /power\s*bank|banco.*pot[eê]ncia|carregador.*port[aá]til|bateria.*10\.?000/i, maxSale: 69.90, brCost: 32.00, sup: 'Shopee BR' },
+  { rx: /rel[oó]gio.*pulso/i, maxSale: 59.90, brCost: 26.00, sup: 'Shopee BR' },
+  { rx: /navalha|l[aâ]minas.*barbear/i, maxSale: 39.90, brCost: 17.00, sup: 'Shopee BR' },
+  { rx: /chama.*vulc[aâ]nica|jellyfish|difusor.*ar|umidificador.*(ar|chama|vulc[aã]o|difusor)|purificador.*ar/i, maxSale: 65.90, brCost: 30.00, sup: 'Shopee BR' },
+  { rx: /intercomunicador|c[aâ]mera.*(l[aâ]mpada|wi-?fi|seguran[cç]a|360)|monitor.*remoto.*wi-?fi|grava[cç][aã]o.*dupla.*infantil/i, maxSale: 75.90, brCost: 35.00, sup: 'Shopee BR' },
+  { rx: /organizador.*(maquiagem|bolsa|cabos|caixa|arm[aá]rio|carro|geladeira)/i, maxSale: 43.90, brCost: 19.50, sup: 'Shopee BR' },
+  { rx: /lousa.*(m[aá]gica|lcd)|tablet.*desenho|prancheta.*desenho/i, maxSale: 33.90, brCost: 15.00, sup: 'Shopee BR' },
+  { rx: /lanterna.*(led|chaveiro|recarreg[aá]vel)|chave.*fenda|conjunto.*chaves/i, maxSale: 39.90, brCost: 17.50, sup: 'Shopee BR' },
+  { rx: /mini.*ventilador|ventilador.*(port[aá]til|pesco[cç]o)/i, maxSale: 49.90, brCost: 23.00, sup: 'Shopee BR' },
+  { rx: /liquidificador.*port[aá]til|mini.*liquidificador/i, maxSale: 55.90, brCost: 27.00, sup: 'Shopee BR' },
+  { rx: /vaporizador.*roupa|ferro.*(port[aá]til|vapor)/i, maxSale: 79.90, brCost: 38.00, sup: 'Shopee BR' },
   { rx: /fone.*(bluetooth|ouvido|earbuds|sem fio)/i, maxSale: 59.90, brCost: 28.00, sup: 'Shopee BR' },
+  { rx: /([aá]udio|alto-falante|caixa.*som).*magn[eé]tico|magn[eé]tico.*([aá]udio|alto-falante|caixa.*som|bluetooth)/i, maxSale: 55.90, brCost: 29.00, sup: 'AliExpress' },
+  { rx: /caixa.*som.*(bluetooth|sem fio|rgb|port[aá]til|imperme[aá]vel|subwoofer)|alto-falante.*(bluetooth|port[aá]til)|[aá]udio.*bluetooth/i, maxSale: 59.90, brCost: 29.00, sup: 'Shopee BR' },
+  { rx: /power\s*bank.*20\.?000/i, maxSale: 89.90, brCost: 42.00, sup: 'Shopee BR' },
+  { rx: /power\s*bank|carregador.*port[aá]til/i, maxSale: 69.90, brCost: 32.00, sup: 'Shopee BR' },
+  { rx: /gamepad|controle.*(bluetooth|sem fio|switch|celular)/i, maxSale: 79.90, brCost: 36.00, sup: 'AliExpress' },
+  { rx: /despertador|rel[oó]gio.*(digital|mesa|parede|led)/i, maxSale: 49.90, brCost: 22.00, sup: 'Shopee BR' },
+  { rx: /smartwatch|ox[ií]metro|monitoramento.*oxig[eê]nio|frequ[eê]ncia.*card[ií]aca/i, maxSale: 69.90, brCost: 32.00, sup: 'AliExpress' },
   { rx: /pistola.*massageadora|massageador.*muscular/i, maxSale: 89.90, brCost: 44.00, sup: 'Shopee BR' },
-  { rx: /aspirador.*(carro|portátil|mão)/i, maxSale: 65.90, brCost: 31.00, sup: 'Shopee BR' },
-  { rx: /aparador.*(barba|cabelo)|máquina.*cortar.*cabelo/i, maxSale: 49.90, brCost: 22.00, sup: 'Shopee BR' },
-  { rx: /umidificador.*(ar|chama|vulcão|difusor)/i, maxSale: 79.90, brCost: 38.00, sup: 'Shopee BR' },
-  { rx: /câmera.*(lâmpada|wi-fi|wifi|segurança|360)/i, maxSale: 54.90, brCost: 26.00, sup: 'Shopee BR' },
+  { rx: /aspirador.*(carro|port[aá]til|m[aã]o)/i, maxSale: 65.90, brCost: 31.00, sup: 'Shopee BR' },
+  { rx: /aparador.*(barba|cabelo)|m[aá]quina.*cortar.*cabelo|barbeador|bald.*clipper|depilador|remo[cç][aã]o.*privada/i, maxSale: 59.90, brCost: 26.00, sup: 'Shopee BR' },
+  { rx: /umidificador.*(ar|chama|vulc[aã]o|difusor)|purificador.*ar/i, maxSale: 69.90, brCost: 32.00, sup: 'Shopee BR' },
+  { rx: /c[aâ]mera.*(l[aâ]mpada|wi-?fi|seguran[cç]a|360)|intercomunicador.*wi-?fi|monitor.*remoto.*wi-?fi/i, maxSale: 75.90, brCost: 35.00, sup: 'Shopee BR' },
+  { rx: /torneira|chuveiro|ducha.*(press[aã]o|led|filtro)/i, maxSale: 55.90, brCost: 24.00, sup: 'Shopee BR' },
 ];
+
+// Limpeza automática de títulos quebrados/truncados/palavras em inglês soltas
+function sanitizeProductTitle(rawTitle) {
+  let t = String(rawTitle || '').trim();
+  if (!t) return '';
+  const replacements = [
+    [/\bCross-Border\b/gi, ''],
+    [/\bBateria Life\b/gi, 'Longa Duração'],
+    [/\bCard-Compatible\b/gi, 'Entrada Cartão SD'],
+    [/\bQuickdraw Hidden\b/gi, 'Saque Rápido Oculto'],
+    [/\b360 Rotation\b/gi, 'Rotação 360°'],
+    [/\bMatte\b/gi, 'Fosco'],
+    [/\bSeries\b/gi, ''],
+    [/\bPet Poop Scooper\b/gi, 'Pá Coletora de Fezes Pet'],
+    [/\bSanitary Pet Waste Picker\b/gi, 'Coletor Higiênico Pet'],
+    [/\bPet Clippers\b/gi, 'Máquina de Tosa Pet'],
+    [/\bBald Clipper\b/gi, 'Barbeador Elétrico'],
+    [/\bCoffee Bean\b/gi, 'Grãos de Café'],
+    [/\bFace Cleansing\b/gi, 'Limpeza Facial'],
+    [/\bCleanser\b/gi, 'Limpador'],
+    [/\bStretching\b/gi, 'Extensível'],
+    [/\bCurler\b/gi, 'Modelador de Cachos'],
+    [/\bLow Power\b/gi, 'Baixo Consumo'],
+    [/\bPlug-\s*-free\b/gi, 'Sem Fio'],
+    [/\bSmart White Noise\b/gi, 'Ruído Branco Inteligente'],
+    [/\bTes[aã]o\b/gi, 'e Pele'],
+    [/3-\s*-1/g, '3 em 1'],
+    [/\bPore\b/gi, 'de Poros'],
+    [/\bBlack Dot Removal\b/gi, 'Cravos'],
+    [/\bHD LCD S$/i, 'Visor LCD HD'],
+    [/\bCurling Iron\b/gi, 'Modelador de Cachos'],
+    [/\bFur Ball Clothing\b/gi, 'Papa-Bolinhas Elétrico'],
+    [/\bClothes Ball\b/gi, 'para Roupas'],
+    [/\bViseira Digital\b/gi, 'Visor Digital'],
+    [/\bViseira LCD\b/gi, 'Visor LCD'],
+    [/\bBanco de pot[eê]ncia\b/gi, 'Power Bank'],
+    [/\bClipper\b/gi, 'Aparador'],
+    [/\bEgg Scrubber para Eggs Chicken Egg\b/gi, 'Escova Limpadora de Ovos'],
+    [/\b4 Inch Fill\b/gi, '4 Polegadas'],
+    [/\bLive Photography\b/gi, 'para Lives e Fotos'],
+    [/\bWash Canvas\b/gi, 'Lona'],
+    [/\bStrap\b/gi, 'Alça'],
+    [/\bJellyfish Air\b/gi, 'Difusor de Ar'],
+    [/\bCrush$/i, 'Moedor'],
+    [/\bLaw Fighting Supplies Strange\b/gi, ''],
+    [/\bWindproof\b/gi, 'Antivento'],
+    [/\bCool\b/gi, 'Estiloso'],
+    [/\bMatching\b/gi, ''],
+    [/\bSmall\b/gi, 'Pequeno'],
+    [/\bFunny\b/gi, 'Divertido'],
+    [/\bMoving\b/gi, 'Automático'],
+    [/\bTeaser Ball\b/gi, 'Bola Interativa'],
+    [/\bMouse\b/gi, ''],
+    [/\bLiquid Silicone Creative Window\b/gi, 'Silicone Líquido'],
+    [/\bSmudge Love Flip-Flops\b/gi, 'Estampado'],
+    [/\bZipper\b/gi, 'com Zíper'],
+    [/\bElectr$/i, 'Eletrônicos'],
+    [/\s+-\s+/g, ' '],
+    [/\s{2,}/g, ' '],
+  ];
+  for (const [rx, rep] of replacements) {
+    t = t.replace(rx, rep);
+  }
+  // Remove preposição solta no final de títulos truncados ("... para", "... com", "... de")
+  t = t.replace(/[,\-–\s]+(para|com|de|da|do|em|e|ou|no|na|por|que)$/i, '').trim();
+  // Remove palavras duplicadas consecutivas
+  t = t.replace(/\b(\w{3,})\s+\1\b/gi, '$1').replace(/\s{2,}/g, ' ').trim();
+  return t;
+}
+
+// Correção automática de categoria incompatível
+function detectCorrectCategory(title, currentCategory) {
+  const t = String(title || '');
+  if (/pet|c[aã]o|c[aã]es|cachorro|gato|animais.*estima[cç][aã]o|coleira|trela|tosa|fezes.*pet|bebedouro.*pet|alimentador.*pet|tigela.*[aá]gua/i.test(t)) {
+    return 'Pet Shop';
+  }
+  if (/barbeador|aparador|navalha|barbear|modelador.*cachos|chapinha|alisador|limpeza.*facial|cravo|poro|depilador|delineador|maquiagem|cabelo|peruca/i.test(t)) {
+    return 'Beleza & Cuidados';
+  }
+  if (/carro|automotivo|veicular|assento.*dianteiro|banco.*carro|para-brisa|pneu/i.test(t)) {
+    return 'Automotivo';
+  }
+  if (/bolsa.*(transversal|laptop|pequena|feminino|masculino)|jaqueta|rel[oó]gio.*pulso|mochila|[oó]culos.*sol|carteira/i.test(t)) {
+    return 'Moda & Acessórios';
+  }
+  if (/lumin[aá]ria|abajur|fita.*led|vaporizador.*roupa|ferro.*vapor|papa-?bolinhas|umidificador|difusor.*ar|purificador.*ar|chuveiro|torneira/i.test(t)) {
+    return 'Casa & Decoração';
+  }
+  if (/caf[eé]|liquidificador|alho|legumes|cozinha|forma.*gelo|esp[aá]tula|balan[cç]a.*cozinha|selador|biscoito|tomate|ovos/i.test(t)) {
+    return 'Cozinha';
+  }
+  if (/bluetooth|power\s*bank|carregador.*sem.*fio|gamepad|c[aâ]mera.*wi-?fi|intercomunicador|despertador|hub.*usb|cabo.*usb|smartwatch|fone|caixa.*som/i.test(t)) {
+    return 'Tech & Gadgets';
+  }
+  return currentCategory || 'Utilidades';
+}
 
 function buildSupplierUrl(sup, title) {
   const q = encodeURIComponent(String(title || '').split(' ').slice(0, 5).join(' '));
@@ -50,82 +188,120 @@ function buildSupplierUrl(sup, title) {
 }
 
 /**
- * Filtro obrigatório para QUALQUER entrada de produto (CJ, CSV ou Cadastro Manual).
- * Retorna { approved, cost_price, price, compare_at_price, supplier_name, supplier_url, badge, reason }
+ * Filtro obrigatório para QUALQUER entrada de produto (CJ, CSV, Robô ou Cadastro Manual).
+ * Confere nome, categoria, teto de mercado BR/AliExpress/Atacado, margem mínima e grava log de auditoria.
  */
-function guardProductBeforeSave({ title, cost_price, price, photosCount = 4, supplier_name = '', supplier_url = '', weightG = 0 }) {
-  const cleanTitle = String(title || '').trim();
+function guardProductBeforeSave({ title, category = '', cost_price, price, photosCount = 4, supplier_name = '', supplier_url = '', weightG = 0, skipLog = false }) {
+  const cleanTitle = sanitizeProductTitle(title);
+  const fixedCategory = detectCorrectCategory(cleanTitle, category);
   const cost = Number(cost_price) || 0;
   const weight = parseFloat(String(weightG || '0').split('-')[0]) || 0;
 
+  const reject = (reason) => {
+    if (!skipLog) {
+      appendPrePublishLog({ decision: 'BLOQUEADO', title: cleanTitle || '(vazio)', cost, price, supplier: supplier_name, reason });
+    }
+    return { approved: false, title: cleanTitle, category: fixedCategory, reason };
+  };
+
   // 1. Regras eliminatórias obrigatórias
   if (!cleanTitle || cleanTitle.length < 4) {
-    return { approved: false, reason: 'Título inválido ou muito curto.' };
+    return reject('Título inválido ou muito curto.');
   }
   if (photosCount < 1) {
-    return { approved: false, reason: 'Sem foto real do produto.' };
+    return reject('Sem foto real do produto.');
   }
   if (cost <= 0) {
-    return { approved: false, reason: 'Custo inválido.' };
+    return reject('Custo inválido.');
   }
   if (weight > 1500 && cost > 90) {
-    return { approved: false, reason: 'Item pesado/volumoso com custo inviável.' };
+    return reject('Item pesado/volumoso com custo inviável.');
   }
 
-  // 2. Camada 1: Verifica se o produto bate em algum teto real do mercado brasileiro
-  // Se for kit completo / versão Pro / 14-16 peças / aço inox, libera teto intermediário-premium (+65%) para ter opção Econômica + Completa na loja!
-  const isPremiumKit = /\b(kit\s*\d+|14\s*em\s*1|16\s*peças|12\s*peças|profissional|premium|pro\b|completo|aço\s*inox|elétrico|recarregável)\b/i.test(cleanTitle);
+  // 2. Camada 1: Verifica se o produto bate em algum teto real do mercado brasileiro (Shopee / ML / AliExpress / Amazon)
+  const isPremiumKit = /\b(kit\s*\d+|14\s*em\s*1|16\s*peças|12\s*peças|profissional|premium|pro\b|completo|aço\s*inox)\b/i.test(cleanTitle);
   for (const rule of MARKET_CAP_RULES) {
     if (rule.rx.test(cleanTitle)) {
-      const effectiveMax = isPremiumKit ? roundPrice(rule.maxSale * 1.65) : rule.maxSale;
-      const effectiveBrCost = isPremiumKit ? Number((rule.brCost * 1.65).toFixed(2)) : rule.brCost;
+      const effectiveMax = isPremiumKit ? roundPrice(rule.maxSale * 1.45) : rule.maxSale;
+      const effectiveBrCost = isPremiumKit ? Number((rule.brCost * 1.45).toFixed(2)) : rule.brCost;
       const candidatePrice = Number(price) || roundPrice(cost * 1.75);
-      // Se o custo atual já é maior que o teto viável, arbitra automaticamente para a fonte BR mais barata!
-      if (cost > effectiveMax * 0.68 || candidatePrice > effectiveMax) {
+      if (cost > effectiveMax * 0.65 || candidatePrice > effectiveMax) {
         const finalCost = Math.min(cost, effectiveBrCost);
         const finalPrice = effectiveMax;
+        const reason = `Ajustado ao teto real de mercado (R$ ${finalPrice.toFixed(2)}) via ${rule.sup}`;
+        if (!skipLog) {
+          appendPrePublishLog({
+            decision: 'AJUSTADO_MERCADO',
+            title: cleanTitle,
+            cost: finalCost,
+            price: finalPrice,
+            supplier: `🏆 Melhor Fonte: ${rule.sup}`,
+            marketRef: `${rule.sup} max R$ ${effectiveMax.toFixed(2)}`,
+            reason,
+          });
+        }
         return {
           approved: true,
           arbitrated: true,
+          title: cleanTitle,
+          category: fixedCategory,
           cost_price: finalCost,
           price: finalPrice,
           compare_at_price: roundPrice(finalPrice * 1.4),
           supplier_name: `🏆 Melhor Fonte: ${rule.sup}`,
           supplier_url: buildSupplierUrl(rule.sup, cleanTitle),
           badge: isPremiumKit ? '💎 Versão Completa' : '💎 Preço Mercado BR',
-          reason: `Ajustado automaticamente ao teto real de mercado (R$ ${finalPrice.toFixed(2)}) via ${rule.sup}`,
+          reason,
         };
       }
     }
   }
 
-  // 3. Regra geral de competitividade e margem mínima (35%)
-  const mult = cost <= 25 ? 1.9 : cost <= 75 ? 1.7 : 1.55;
+  // 3. Regra geral de competitividade e margem mínima (30%)
+  const mult = cost <= 25 ? 1.85 : cost <= 75 ? 1.65 : 1.5;
   const finalPrice = Number(price) > 0 ? Number(price) : roundPrice(cost * mult);
   const marginPct = ((finalPrice - cost) / finalPrice) * 100;
 
   if (marginPct < 30) {
-    return { approved: false, reason: `Margem insuficiente (${marginPct.toFixed(0)}% < 30%).` };
+    return reject(`Margem insuficiente (${marginPct.toFixed(0)}% < 30%).`);
   }
-  if (finalPrice > 450) {
-    return { approved: false, reason: `Preço final (R$ ${finalPrice.toFixed(2)}) acima do teto da loja.` };
+  if (finalPrice > 250) {
+    return reject(`Preço final (R$ ${finalPrice.toFixed(2)}) acima do teto competitivo da loja (R$ 250).`);
+  }
+
+  const reason = `Aprovado com margem de ${marginPct.toFixed(0)}%`;
+  if (!skipLog) {
+    appendPrePublishLog({
+      decision: 'APROVADO',
+      title: cleanTitle,
+      cost,
+      price: finalPrice,
+      supplier: supplier_name || 'Fornecedor Verificado',
+      reason,
+    });
   }
 
   return {
     approved: true,
     arbitrated: false,
+    title: cleanTitle,
+    category: fixedCategory,
     cost_price: Number(cost.toFixed(2)),
     price: Number(finalPrice.toFixed(2)),
     compare_at_price: roundPrice(finalPrice * 1.4),
     supplier_name: supplier_name || 'Fornecedor Verificado',
     supplier_url: supplier_url || '',
-    badge: null,
-    reason: 'Aprovado no filtro de mercado',
+    badge: finalPrice <= 45 ? '🔥 Baratinho' : '🏆 Top Brasil',
+    reason,
   };
 }
 
 module.exports = {
   MARKET_CAP_RULES,
   guardProductBeforeSave,
+  sanitizeProductTitle,
+  detectCorrectCategory,
+  buildSupplierUrl,
   roundPrice,
+  AUDIT_LOG_PATH,
 };

@@ -14,7 +14,8 @@ const {
   runDailyAutomationCycle,
 } = require('./services/robots');
 const { createPayment } = require('./services/payments');
-const { guardProductBeforeSave } = require('./services/market_guard');
+const { guardProductBeforeSave, AUDIT_LOG_PATH } = require('./services/market_guard');
+const { runCatalogAudit } = require('./services/audit_catalog');
 const {
   importFromCj,
   rebuildFullCatalogFromCj,
@@ -111,6 +112,7 @@ app.post('/api/orders', async (req, res) => {
       address_state,
       payment_method,
       coupon_code,
+      affiliate_ref,
       items,
     } = req.body;
 
@@ -146,12 +148,25 @@ app.post('/api/orders', async (req, res) => {
     }
 
     let discount = 0;
+    const totalQty = resolvedItems.reduce((s, r) => s + r.qty, 0);
+    // Desconto progressivo automático de Combo (Leve 2 = 10% OFF | Leve 3+ = 15% OFF)
+    let comboDiscount = 0;
+    if (totalQty >= 3) comboDiscount = subtotal * 0.15;
+    else if (totalQty === 2) comboDiscount = subtotal * 0.10;
+    discount += comboDiscount;
+
     const normalizedCoupon = String(coupon_code || '').trim().toUpperCase();
-    if (normalizedCoupon === 'BEMVINDO10') {
-      discount += subtotal * 0.10;
+    if (normalizedCoupon === 'BEMVINDO10' || normalizedCoupon === 'VIP10') {
+      discount += (subtotal - discount) * 0.10;
     } else if (normalizedCoupon === 'VIP15') {
-      discount += subtotal * 0.15;
+      discount += (subtotal - discount) * 0.15;
     }
+
+    const cleanRef = String(affiliate_ref || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '')
+      .slice(0, 40);
 
     const method = payment_method === 'cartao' ? 'cartao' : 'pix';
     if (method === 'pix') {
@@ -180,8 +195,8 @@ app.post('/api/orders', async (req, res) => {
         address_cep, address_street, address_number, address_city, address_state,
         payment_method, payment_status, fulfillment_status,
         subtotal, discount, shipping, total, estimated_cost, estimated_profit,
-        coupon_code, pix_code, mp_payment_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        coupon_code, pix_code, mp_payment_id, affiliate_ref
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const orderRes = insertOrder.run(
@@ -206,7 +221,8 @@ app.post('/api/orders', async (req, res) => {
       estimatedProfit,
       normalizedCoupon,
       payment.pix_code || '',
-      payment.mp_payment_id || ''
+      payment.mp_payment_id || '',
+      cleanRef
     );
 
     const orderId = Number(orderRes.lastInsertRowid);
@@ -271,6 +287,46 @@ app.get('/api/orders/track/:query', (req, res) => {
 });
 
 // Chat / Assistente IA 24/7 na loja
+// Rastreamento de cliques de Micro-Influenciadores e Afiliados (?ref=criador)
+app.post('/api/affiliate/click', (req, res) => {
+  try {
+    const ref = String(req.body?.ref || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '')
+      .slice(0, 40);
+    const landing = String(req.body?.path || '/').slice(0, 120);
+    if (!ref) return res.json({ ok: false });
+    db.prepare('INSERT INTO affiliate_clicks (ref_code, landing_path) VALUES (?, ?)').run(ref, landing);
+    res.json({ ok: true, ref });
+  } catch {
+    res.json({ ok: false });
+  }
+});
+
+// Captura de Leads para o Grupo VIP de Achadinhos (WhatsApp)
+app.post('/api/vip-leads', (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim().slice(0, 80);
+    const whatsapp = String(req.body?.whatsapp || '').replace(/\D/g, '').slice(0, 15);
+    const source = String(req.body?.source || 'banner_vip').slice(0, 40);
+    if (whatsapp.length < 10) {
+      return res.status(400).json({ error: 'Informe um número de WhatsApp válido com DDD.' });
+    }
+    const existing = db.prepare('SELECT id FROM vip_leads WHERE whatsapp = ?').get(whatsapp);
+    if (!existing) {
+      db.prepare('INSERT INTO vip_leads (name, whatsapp, source) VALUES (?, ?, ?)').run(name, whatsapp, source);
+    }
+    res.json({
+      ok: true,
+      coupon: 'VIP10',
+      message: 'Você entrou na lista VIP! Use o cupom VIP10 para ganhar 10% OFF agora.',
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/chat', async (req, res) => {
   try {
     const { message } = req.body || {};
@@ -342,11 +398,48 @@ app.post('/api/admin/login', (req, res) => {
 
 app.get('/api/admin/overview', requireAdmin, (req, res) => {
   const products = db.prepare('SELECT * FROM products ORDER BY id DESC').all();
-  const orders = db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 50').all();
+  const rawOrders = db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 50').all();
+  const getItems = db.prepare('SELECT product_id, product_title, quantity, unit_price FROM order_items WHERE order_id = ?');
+  const orders = rawOrders.map((o) => ({ ...o, items: getItems.all(o.id) }));
   const campaigns = db.prepare('SELECT * FROM campaigns ORDER BY id DESC LIMIT 30').all();
   const logs = db.prepare('SELECT * FROM automation_logs ORDER BY id DESC LIMIT 40').all();
   const suppliers = db.prepare('SELECT * FROM suppliers ORDER BY id ASC').all();
   const settings = getSettings();
+
+  // Resumo de Afiliados / Influenciadores
+  const clicksByRef = db.prepare('SELECT ref_code, COUNT(*) as clicks FROM affiliate_clicks GROUP BY ref_code').all();
+  const ordersByRef = db
+    .prepare(`
+      SELECT
+        affiliate_ref as ref_code,
+        COUNT(*) as total_orders,
+        SUM(CASE WHEN payment_status = 'pago' THEN 1 ELSE 0 END) as paid_orders,
+        COALESCE(SUM(CASE WHEN payment_status = 'pago' THEN total ELSE 0 END), 0) as paid_revenue,
+        COALESCE(SUM(total), 0) as gross_revenue
+      FROM orders
+      WHERE affiliate_ref IS NOT NULL AND affiliate_ref != ''
+      GROUP BY affiliate_ref
+    `)
+    .all();
+
+  const affMap = new Map();
+  for (const c of clicksByRef) {
+    affMap.set(c.ref_code, { ref_code: c.ref_code, clicks: c.clicks, total_orders: 0, paid_orders: 0, paid_revenue: 0, gross_revenue: 0, commission_15: 0 });
+  }
+  for (const o of ordersByRef) {
+    const cur = affMap.get(o.ref_code) || { ref_code: o.ref_code, clicks: 0 };
+    affMap.set(o.ref_code, {
+      ...cur,
+      total_orders: o.total_orders,
+      paid_orders: o.paid_orders,
+      paid_revenue: Number(o.paid_revenue || 0),
+      gross_revenue: Number(o.gross_revenue || 0),
+      commission_15: Number((Number(o.paid_revenue || 0) * 0.15).toFixed(2)),
+    });
+  }
+  const affiliates = Array.from(affMap.values()).sort((a, b) => b.paid_revenue - a.paid_revenue || b.clicks - a.clicks);
+  const vipLeads = db.prepare('SELECT * FROM vip_leads ORDER BY id DESC LIMIT 100').all();
+  const vipLeadsTotal = db.prepare('SELECT COUNT(*) as c FROM vip_leads').get().c;
 
   const stats = db
     .prepare(`
@@ -365,12 +458,16 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
       active_products: products.filter((p) => p.active === 1).length,
       total_products: products.length,
       total_campaigns: campaigns.length,
+      vip_leads_total: vipLeadsTotal,
+      affiliates_count: affiliates.length,
     },
     products,
     orders,
     campaigns,
     logs,
     suppliers,
+    affiliates,
+    vip_leads: vipLeads,
     mass_job: getMassJobStatus(),
     settings,
   });
@@ -466,9 +563,12 @@ app.post('/api/admin/suppliers/import-csv', requireAdmin, (req, res) => {
       const cost = parseFloat(String(cols[iCost] || '25').replace(',', '.')) || 25;
       const explicitPrice = iPrice !== -1 ? parseFloat(String(cols[iPrice] || '').replace(',', '.')) : NaN;
 
+      const rawCategory = (iCat !== -1 && cols[iCat]) || 'Utilidades';
+
       // FILTRO OBRIGATÓRIO: nenhum produto de planilha CSV sobe se reprovar no Guardião de Mercado!
       const check = guardProductBeforeSave({
         title,
+        category: rawCategory,
         cost_price: cost,
         price: !isNaN(explicitPrice) && explicitPrice > 0 ? explicitPrice : 0,
         photosCount: gallery.length,
@@ -477,14 +577,15 @@ app.post('/api/admin/suppliers/import-csv', requireAdmin, (req, res) => {
       });
       if (!check.approved) { rejected++; continue; }
 
+      const finalTitle = check.title || title;
       const salePrice = check.price;
       const compareAt = check.compare_at_price;
       const finalCost = check.cost_price;
       const finalSup = check.supplier_name;
       const finalUrl = check.supplier_url;
 
-      const category = (iCat !== -1 && cols[iCat]) || 'Utilidades';
-      const desc = (iDesc !== -1 && cols[iDesc]) || `${title} — Estoque no Brasil com entrega rápida e garantia de 90 dias.`;
+      const category = check.category || rawCategory;
+      const desc = (iDesc !== -1 && cols[iDesc]) || `${finalTitle} — Estoque no Brasil com entrega rápida e garantia de 90 dias.`;
       const specsText = (iSpecs !== -1 && cols[iSpecs]) || '';
       const specs = { 'Origem / Estoque': '🇧🇷 Brasil (Entrega Rápida)', 'Fornecedor': supplier_name || 'Fornecedor Nacional BR', 'Fotos Reais': `${gallery.length} ângulos` };
       if (specsText) {
@@ -597,6 +698,15 @@ app.post('/api/admin/robots/trending-winners', requireAdmin, async (req, res) =>
   }
 });
 
+app.get('/api/admin/audit-catalog', requireAdmin, (req, res) => {
+  try {
+    const result = runCatalogAudit();
+    res.json({ ok: true, ...result, prePublishLogPath: AUDIT_LOG_PATH });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/admin/robots/arbitrage', requireAdmin, async (req, res) => {
   try {
     const result = await runCompetitivePricingSyncAgent();
@@ -694,6 +804,7 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
     // FILTRO OBRIGATÓRIO: bloqueia cadastro manual se estiver fora de mercado ou sem margem!
     const check = guardProductBeforeSave({
       title,
+      category: category || 'Tech & Gadgets',
       cost_price: cost,
       price: salePrice,
       photosCount: galleryArr.length,
@@ -704,6 +815,8 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
       return res.status(400).json({ error: `Produto bloqueado pelo filtro de mercado: ${check.reason}` });
     }
 
+    const finalTitle = check.title || title.trim();
+    const finalCategory = check.category || category || 'Tech & Gadgets';
     const compare = Number(compare_at_price) || check.compare_at_price;
 
     const result = db
@@ -717,10 +830,10 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
       `)
       .run(
         slug,
-        title.trim(),
-        category || 'Tech & Gadgets',
-        short_description || title.trim(),
-        description_html || `<p>${short_description || title.trim()}</p>`,
+        finalTitle,
+        finalCategory,
+        short_description || finalTitle,
+        description_html || `<p>${short_description || finalTitle}</p>`,
         image_url.trim(),
         JSON.stringify(galleryArr),
         JSON.stringify(specs || {}),

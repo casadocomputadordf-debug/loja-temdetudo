@@ -64,6 +64,33 @@
       </div>
     </section>
 
+    <section id="topViralsSection" style="margin:26px 0 22px; display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+        <div>
+          <span style="display:inline-block; background:#fef3c7; color:#b45309; font-size:11px; font-weight:800; padding:3px 10px; border-radius:999px; letter-spacing:0.4px;">🔥 FOCO DA SEMANA • ALTA PROCURA</span>
+          <h2 style="margin:6px 0 0; font-size:22px;">Top 5 Achadinhos Virais com Preço de Mercado BR</h2>
+        </div>
+        <div style="font-size:12px; font-weight:700; color:#15803d; background:#dcfce7; padding:6px 12px; border-radius:999px;">
+          🎁 Combo Automático: Leve 2 (-10% OFF) • Leve 3+ (-15% OFF)
+        </div>
+      </div>
+      <div class="grid" id="topViralsGrid" style="grid-template-columns:repeat(auto-fill, minmax(210px, 1fr));"></div>
+    </section>
+
+    <section id="vipCaptureBanner" style="margin:0 0 26px; background:linear-gradient(135deg, #064e3b 0%, #0f766e 55%, #0284c7 100%); color:#fff; border-radius:18px; padding:22px 24px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:18px; box-shadow:0 12px 28px rgba(6,78,59,0.18);">
+      <div style="flex:1; min-width:250px;">
+        <div style="font-size:11px; font-weight:800; letter-spacing:0.6px; text-transform:uppercase; color:#a7f3d0;">📲 LISTA VIP DE ACHADINHOS NO WHATSAPP</div>
+        <h3 style="margin:4px 0 6px; font-size:20px; color:#fff;">Receba 2 achadinhos abaixo de R$ 49 por dia + Cupom VIP10 agora!</h3>
+        <p style="margin:0; font-size:13px; color:#d1fae5;">Zero spam. Só ofertas relâmpago conferidas no mercado com envio rastreado.</p>
+      </div>
+      <form id="vipLeadForm" onsubmit="submitVipLead(event)" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; flex:1; min-width:280px; justify-content:flex-end;">
+        <input type="text" id="vipNameInput" placeholder="Seu nome" style="padding:10px 12px; border-radius:10px; border:none; font-size:13px; min-width:130px; flex:1;" />
+        <input type="tel" id="vipPhoneInput" required placeholder="WhatsApp com DDD" style="padding:10px 12px; border-radius:10px; border:none; font-size:13px; min-width:155px; flex:1;" />
+        <button type="submit" class="btn" id="vipSubmitBtn" style="background:#facc15; color:#0f172a; font-weight:800; padding:10px 16px; border:none; border-radius:10px; cursor:pointer; white-space:nowrap;">Liberar VIP10 →</button>
+      </form>
+      <div id="vipLeadFeedback" style="width:100%; font-size:13px; font-weight:700; color:#fef08a; display:none;"></div>
+    </section>
+
     <section id="catalogo">
       <div class="toolbar">
         <div class="categories" id="categoryPills"></div>
@@ -101,6 +128,7 @@
       <div class="drawer-body">
         <div class="shipping-bar" id="shippingProgress"></div>
         <div id="cartItems"></div>
+        <div id="cartOrderBump" style="margin-top:14px;"></div>
         <div style="margin-top:16px; display:flex; gap:8px;">
           <input type="text" id="couponInput" placeholder="Cupom (ex: BEMVINDO10)" style="flex:1; padding:9px 12px; border:1px solid var(--border); border-radius:8px;" />
           <button class="btn btn-outline" onclick="applyCoupon()">Aplicar</button>

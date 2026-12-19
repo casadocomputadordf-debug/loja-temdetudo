@@ -174,7 +174,7 @@ async function importFromCj({
     let compareAt = liveCheck.approved ? liveCheck.compare_at_price : layer1.compare_at_price;
     let finalSupplierName = 'CJ Dropshipping (Real)';
     let supplierUrl = `https://app.cjdropshipping.com/product-detail.html?id=${pid}`;
-    let finalBadge = liveCheck.approved ? '💎 Preço Mercado BR' : (layer1.badge || customBadge || `${images.length} Fotos Reais`);
+    let finalBadge = salePrice >= 150 ? '👑 Linha Premium' : salePrice > 50 ? '⭐ Intermediário' : (liveCheck.approved ? '🔥 Achadinho BR' : (layer1.badge || customBadge || '🔥 Achadinho'));
 
     // Trava final: garante margem real mínima de 24% sobre o custo REAL do fornecedor (sem inventar custo falso!)
     if (salePrice <= 0 || ((salePrice - costBrl) / salePrice) * 100 < 24) continue;
@@ -971,9 +971,29 @@ async function startMassCatalogExpansion(targetTotal = 500) {
 
   logAutomation('Agente Turbo (Escala 500)', 'sucesso', `Importação em massa iniciada em segundo plano (meta: ${massJobState.target} produtos reais).`);
 
-  // Pool prioritário: TOP 40 Mais Vendidos na Shopee, Mercado Livre e Amazon BR + nichos de escala até 500 produtos
+  // Pool equilibrado em 3 FAIXAS (👑 Linha Premium R$ 150-550 + ⭐ Intermediário R$ 50-150 + 🔥 Achadinhos até R$ 50)
   const megaPool = [
-    // 🏆 TOP 40 MAIS VENDIDOS NO BRASIL (Shopee + Mercado Livre + Amazon BR) — Prioridade Máxima!
+    // 👑 LINHA PREMIUM / ALTO VALOR PERCEBIDO (R$ 150 – R$ 550) — Atrai clientes de ticket médio e alto!
+    { keyword: 'portable espresso coffee maker electric', category: 'Cozinha', minUsd: 22, maxUsd: 75, badge: '👑 Linha Premium' },
+    { keyword: 'smart projector 4k android wifi', category: 'Tech & Gadgets', minUsd: 28, maxUsd: 95, badge: '👑 Linha Premium' },
+    { keyword: 'robot vacuum cleaner mop smart', category: 'Casa & Decoração', minUsd: 25, maxUsd: 95, badge: '👑 Linha Premium' },
+    { keyword: '5 in 1 hot air styler brush set', category: 'Beleza & Cuidados', minUsd: 22, maxUsd: 75, badge: '👑 Linha Premium' },
+    { keyword: 'ipl laser hair removal cooling', category: 'Beleza & Cuidados', minUsd: 24, maxUsd: 80, badge: '👑 Linha Premium' },
+    { keyword: 'amoled smartwatch gps waterproof', category: 'Tech & Gadgets', minUsd: 20, maxUsd: 70, badge: '👑 Linha Premium' },
+    { keyword: '4k action camera waterproof sports', category: 'Tech & Gadgets', minUsd: 22, maxUsd: 75, badge: '👑 Linha Premium' },
+    { keyword: 'professional massage gun deep tissue', category: 'Saúde & Fitness', minUsd: 22, maxUsd: 70, badge: '👑 Linha Premium' },
+    { keyword: 'car jump starter air compressor power bank', category: 'Automotivo', minUsd: 24, maxUsd: 80, badge: '👑 Linha Premium' },
+    { keyword: 'automatic pet feeder camera wifi', category: 'Pet Shop', minUsd: 25, maxUsd: 85, badge: '👑 Linha Premium' },
+    { keyword: 'stainless steel cat water fountain', category: 'Pet Shop', minUsd: 18, maxUsd: 55, badge: '👑 Linha Premium' },
+    { keyword: 'mechanical gaming keyboard wireless rgb', category: 'Escritório & Setup', minUsd: 22, maxUsd: 75, badge: '👑 Linha Premium' },
+    { keyword: 'anc over ear bluetooth headphones', category: 'Tech & Gadgets', minUsd: 20, maxUsd: 65, badge: '👑 Linha Premium' },
+    { keyword: 'portable car refrigerator mini fridge', category: 'Automotivo', minUsd: 25, maxUsd: 85, badge: '👑 Linha Premium' },
+    { keyword: 'cordless electric spin scrubber pro', category: 'Casa & Decoração', minUsd: 20, maxUsd: 65, badge: '👑 Linha Premium' },
+    { keyword: 'handheld garment steamer pro', category: 'Casa & Decoração', minUsd: 20, maxUsd: 65, badge: '👑 Linha Premium' },
+    { keyword: 'smart door lock fingerprint wifi', category: 'Casa & Decoração', minUsd: 28, maxUsd: 95, badge: '👑 Linha Premium' },
+    { keyword: 'retro handheld game console linux', category: 'Infantil & Presentes', minUsd: 24, maxUsd: 75, badge: '👑 Linha Premium' },
+
+    // 🏆 TOP 40 MAIS VENDIDOS NO BRASIL (Shopee + Mercado Livre + Amazon BR) — Intermediários & Achadinhos!
     { keyword: 'mini thermal printer bluetooth', category: 'Tech & Gadgets', minUsd: 4, maxUsd: 25, badge: '🏆 Top Brasil' },
     { keyword: 'wifi security camera bulb 360', category: 'Tech & Gadgets', minUsd: 5, maxUsd: 35, badge: '🏆 Top Brasil' },
     { keyword: 'mini projector portable wifi', category: 'Tech & Gadgets', minUsd: 15, maxUsd: 70, badge: '🏆 Top Brasil' },

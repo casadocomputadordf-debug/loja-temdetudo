@@ -214,60 +214,64 @@ function guardProductBeforeSave({ title, category = '', cost_price, price, photo
   if (cost <= 0) {
     return reject('Custo inválido.');
   }
-  if (weight > 1500 && cost > 90) {
-    return reject('Item pesado/volumoso com custo inviável.');
+  if (weight > 4000 && cost > 280) {
+    return reject('Item muito pesado/volumoso com custo inviável.');
   }
 
-  // 2. Camada 1: Verifica se o produto bate em algum teto real do mercado brasileiro (Shopee / ML / AliExpress / Amazon)
-  const isPremiumKit = /\b(kit\s*\d+|14\s*em\s*1|16\s*peças|12\s*peças|profissional|premium|pro\b|completo|aço\s*inox)\b/i.test(cleanTitle);
-  for (const rule of MARKET_CAP_RULES) {
-    if (rule.rx.test(cleanTitle)) {
-      const effectiveMax = isPremiumKit ? roundPrice(rule.maxSale * 1.45) : rule.maxSale;
-      const effectiveBrCost = isPremiumKit ? Number((rule.brCost * 1.45).toFixed(2)) : rule.brCost;
-      const candidatePrice = Number(price) || roundPrice(cost * 1.75);
-      if (cost > effectiveMax * 0.65 || candidatePrice > effectiveMax) {
-        const finalCost = Math.min(cost, effectiveBrCost);
-        const finalPrice = effectiveMax;
-        const reason = `Ajustado ao teto real de mercado (R$ ${finalPrice.toFixed(2)}) via ${rule.sup}`;
-        if (!skipLog) {
-          appendPrePublishLog({
-            decision: 'AJUSTADO_MERCADO',
+  // 2. Camada 1: Verifica tetos de itens de entrada/intermediários (itens Premium com custo >= R$ 95 são validados pelo comparador real ao vivo!)
+  const isPremiumKit = /\b(kit\s*\d+|14\s*em\s*1|16\s*peças|12\s*peças|profissional|premium|pro\b|completo|aço\s*inox|4k|amoled|ipl|espresso)\b/i.test(cleanTitle);
+  if (cost < 95) {
+    for (const rule of MARKET_CAP_RULES) {
+      if (rule.rx.test(cleanTitle)) {
+        const effectiveMax = isPremiumKit ? roundPrice(rule.maxSale * 1.45) : rule.maxSale;
+        const effectiveBrCost = isPremiumKit ? Number((rule.brCost * 1.45).toFixed(2)) : rule.brCost;
+        const candidatePrice = Number(price) || roundPrice(cost * 1.75);
+        if (cost > effectiveMax * 0.65 || candidatePrice > effectiveMax) {
+          const finalCost = Math.min(cost, effectiveBrCost);
+          const finalPrice = effectiveMax;
+          const reason = `Ajustado ao teto real de mercado (R$ ${finalPrice.toFixed(2)}) via ${rule.sup}`;
+          if (!skipLog) {
+            appendPrePublishLog({
+              decision: 'AJUSTADO_MERCADO',
+              title: cleanTitle,
+              cost: finalCost,
+              price: finalPrice,
+              supplier: `🏆 Melhor Fonte: ${rule.sup}`,
+              marketRef: `${rule.sup} max R$ ${effectiveMax.toFixed(2)}`,
+              reason,
+            });
+          }
+          return {
+            approved: true,
+            arbitrated: true,
             title: cleanTitle,
-            cost: finalCost,
+            category: fixedCategory,
+            cost_price: finalCost,
             price: finalPrice,
-            supplier: `🏆 Melhor Fonte: ${rule.sup}`,
-            marketRef: `${rule.sup} max R$ ${effectiveMax.toFixed(2)}`,
+            compare_at_price: roundPrice(finalPrice * 1.4),
+            supplier_name: `🏆 Melhor Fonte: ${rule.sup}`,
+            supplier_url: buildSupplierUrl(rule.sup, cleanTitle),
+            badge: isPremiumKit ? '💎 Versão Completa' : '💎 Preço Mercado BR',
             reason,
-          });
+          };
         }
-        return {
-          approved: true,
-          arbitrated: true,
-          title: cleanTitle,
-          category: fixedCategory,
-          cost_price: finalCost,
-          price: finalPrice,
-          compare_at_price: roundPrice(finalPrice * 1.4),
-          supplier_name: `🏆 Melhor Fonte: ${rule.sup}`,
-          supplier_url: buildSupplierUrl(rule.sup, cleanTitle),
-          badge: isPremiumKit ? '💎 Versão Completa' : '💎 Preço Mercado BR',
-          reason,
-        };
       }
     }
   }
 
-  // 3. Regra geral de competitividade e margem mínima (30%)
-  const mult = cost <= 25 ? 1.85 : cost <= 75 ? 1.65 : 1.5;
+  // 3. Regra geral de competitividade (3 faixas: Econômico, Intermediário e Premium até R$ 650) e margem mínima (24%)
+  const mult = cost <= 25 ? 1.85 : cost <= 75 ? 1.65 : cost <= 180 ? 1.55 : 1.45;
   const finalPrice = Number(price) > 0 ? Number(price) : roundPrice(cost * mult);
   const marginPct = ((finalPrice - cost) / finalPrice) * 100;
 
-  if (marginPct < 30) {
-    return reject(`Margem insuficiente (${marginPct.toFixed(0)}% < 30%).`);
+  if (marginPct < 24) {
+    return reject(`Margem insuficiente (${marginPct.toFixed(0)}% < 24%).`);
   }
-  if (finalPrice > 250) {
-    return reject(`Preço final (R$ ${finalPrice.toFixed(2)}) acima do teto competitivo da loja (R$ 250).`);
+  if (finalPrice > 650) {
+    return reject(`Preço final (R$ ${finalPrice.toFixed(2)}) acima do teto da loja (R$ 650).`);
   }
+
+  const tierBadge = finalPrice >= 150 ? '👑 Linha Premium' : finalPrice > 50 ? '⭐ Intermediário' : '🔥 Achadinho';
 
   const reason = `Aprovado com margem de ${marginPct.toFixed(0)}%`;
   if (!skipLog) {
@@ -291,7 +295,7 @@ function guardProductBeforeSave({ title, category = '', cost_price, price, photo
     compare_at_price: roundPrice(finalPrice * 1.4),
     supplier_name: supplier_name || 'Fornecedor Verificado',
     supplier_url: supplier_url || '',
-    badge: finalPrice <= 45 ? '🔥 Baratinho' : '🏆 Top Brasil',
+    badge: tierBadge,
     reason,
   };
 }

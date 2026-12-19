@@ -206,9 +206,27 @@ function renderProducts() {
     return matchCat && matchQ && matchPrice;
   });
 
-  if (sort === 'price_asc') list.sort((a, b) => a.price - b.price);
-  if (sort === 'price_desc') list.sort((a, b) => b.price - a.price);
-  if (sort === 'rating') list.sort((a, b) => b.rating - a.rating);
+  if (sort === 'price_asc') {
+    list.sort((a, b) => a.price - b.price);
+  } else if (sort === 'price_desc') {
+    list.sort((a, b) => b.price - a.price);
+  } else if (sort === 'rating') {
+    list.sort((a, b) => b.rating - a.rating);
+  } else if (priceRange === 'all' && !q) {
+    // Vitrine estratégica equilibrada: intercala Linha Premium (R$ 150+), Intermediários (R$ 50-150) e Achadinhos (até R$ 50)
+    // Assim qualquer perfil de cliente vê produtos de alto valor, custo-benefício e ofertas logo na primeira tela!
+    const premium = list.filter((p) => p.price >= 150);
+    const mid = list.filter((p) => p.price > 50 && p.price < 150);
+    const cheap = list.filter((p) => p.price <= 50);
+    const mixed = [];
+    const maxLen = Math.max(premium.length, mid.length, cheap.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (premium[i]) mixed.push(premium[i]);
+      if (mid[i]) mixed.push(mid[i]);
+      if (cheap[i]) mixed.push(cheap[i]);
+    }
+    list = mixed;
+  }
 
   const counterEl = document.getElementById('catalogCounter');
   if (counterEl) {

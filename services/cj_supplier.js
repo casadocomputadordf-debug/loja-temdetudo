@@ -1016,6 +1016,16 @@ async function startMassCatalogExpansion(targetTotal = 500) {
     { keyword: 'smart door lock fingerprint wifi', searchPt: 'fechadura digital biometria wifi', category: 'Casa & Decoração', minUsd: 24, maxUsd: 80, badge: '👑 Linha Premium' },
     { keyword: 'retro handheld game console linux', searchPt: 'videogame portatil retro', category: 'Infantil & Presentes', minUsd: 18, maxUsd: 55, badge: '👑 Linha Premium' },
 
+    // 🏃 CROSS-SELL ESPORTE, MODA & LIFESTYLE (quem compra relógio/smartwatch também leva bermuda de treino, óculos, fone esportivo, bolsa academia!)
+    { keyword: 'mens running shorts compression gym', searchPt: 'bermuda treino masculina compressao', category: 'Saúde & Fitness', minUsd: 4, maxUsd: 22, badge: '🏃 Esporte & Treino' },
+    { keyword: 'womens gym leggings high waist', searchPt: 'calca legging academia feminina', category: 'Saúde & Fitness', minUsd: 4, maxUsd: 22, badge: '🏃 Esporte & Treino' },
+    { keyword: 'gym duffel bag sports waterproof', searchPt: 'bolsa academia esportiva impermeavel', category: 'Saúde & Fitness', minUsd: 6, maxUsd: 28, badge: '🏃 Esporte & Treino' },
+    { keyword: 'polarized cycling sunglasses uv400', searchPt: 'oculos sol esportivo polarizado uv400', category: 'Moda & Acessórios', minUsd: 3, maxUsd: 22, badge: '🕶️ Óculos Estilo' },
+    { keyword: 'sports bluetooth earphones waterproof running', searchPt: 'fone bluetooth esportivo corrida', category: 'Tech & Gadgets', minUsd: 5, maxUsd: 28, badge: '🎧 Esporte & Treino' },
+    { keyword: 'mens stainless steel chronograph watch', searchPt: 'relogio masculino aco inox cronografo', category: 'Moda & Acessórios', minUsd: 8, maxUsd: 45, badge: '⌚ Destaque' },
+    { keyword: 'quick dry sports t shirt men gym', searchPt: 'camiseta dry fit treino masculina', category: 'Saúde & Fitness', minUsd: 3, maxUsd: 18, badge: '🏃 Esporte & Treino' },
+    { keyword: 'running waist pack phone belt', searchPt: 'pochete esportiva corrida celular', category: 'Saúde & Fitness', minUsd: 2, maxUsd: 14, badge: '🏃 Esporte & Treino' },
+
     // 🏆 TOP 40 MAIS VENDIDOS NO BRASIL (Shopee + Mercado Livre + Amazon BR) — Intermediários & Achadinhos!
     { keyword: 'mini thermal printer bluetooth', category: 'Tech & Gadgets', minUsd: 4, maxUsd: 25, badge: '🏆 Top Brasil' },
     { keyword: 'wifi security camera bulb 360', category: 'Tech & Gadgets', minUsd: 5, maxUsd: 35, badge: '🏆 Top Brasil' },

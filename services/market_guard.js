@@ -259,16 +259,16 @@ function guardProductBeforeSave({ title, category = '', cost_price, price, photo
     }
   }
 
-  // 3. Regra geral de competitividade (3 faixas: Econômico, Intermediário e Premium até R$ 650) e margem mínima (24%)
-  const mult = cost <= 25 ? 1.85 : cost <= 75 ? 1.65 : cost <= 180 ? 1.55 : 1.45;
+  // 3. Regra geral de competitividade (3 faixas: Econômico, Intermediário e Premium/Marcas até R$ 1.500) e margem mínima (24%)
+  const mult = cost <= 25 ? 1.85 : cost <= 75 ? 1.65 : cost <= 180 ? 1.55 : cost <= 450 ? 1.42 : 1.35;
   const finalPrice = Number(price) > 0 ? Number(price) : roundPrice(cost * mult);
   const marginPct = ((finalPrice - cost) / finalPrice) * 100;
 
   if (marginPct < 24) {
     return reject(`Margem insuficiente (${marginPct.toFixed(0)}% < 24%).`);
   }
-  if (finalPrice > 650) {
-    return reject(`Preço final (R$ ${finalPrice.toFixed(2)}) acima do teto da loja (R$ 650).`);
+  if (finalPrice > 1500) {
+    return reject(`Preço final (R$ ${finalPrice.toFixed(2)}) acima do teto da loja (R$ 1.500).`);
   }
 
   const tierBadge = finalPrice >= 150 ? '👑 Linha Premium' : finalPrice > 50 ? '⭐ Intermediário' : '🔥 Achadinho';

@@ -109,92 +109,91 @@ const ACCESSORY_RX = /\b(controle\s+remoto|capa\s+para|pel[ií]cula|suporte\s+pa
  * Retorna: { found, query, marketMin, marketCompetitive, marketMedian, offersCount, sampleOffers }
  */
 async function lookupBrazilMarketPrice(title, { useCache = true, fallbackQueryPt = '' } = {}) {
-  // Quando há busca limpa em PT-BR (ex: "mini projetor portatil"), usa ela PRIMEIRO para evitar ruído de título traduzido!
-  const cleanFallback = fallbackQueryPt ? buildSearchQuery(fallbackQueryPt) : '';
   const primaryQuery = buildSearchQuery(title);
-  const query = cleanFallback || primaryQuery;
-  if (!query) return { found: false, query: '', offersCount: 0, sampleOffers: [] };
+  const cleanFallback = fallbackQueryPt ? buildSearchQuery(fallbackQueryPt) : '';
+  if (!primaryQuery && !cleanFallback) return { found: false, query: '', offersCount: 0, sampleOffers: [] };
 
-  const cacheKey = `${query}|${primaryQuery}`.toLowerCase();
+  const cacheKey = `v2|${primaryQuery}|${cleanFallback}`.toLowerCase();
   const cacheEntry = priceCache[cacheKey];
   const maxAgeMs = 7 * 24 * 60 * 60 * 1000; // 7 dias
   if (useCache && cacheEntry && Date.now() - (cacheEntry.ts || 0) < maxAgeMs) {
     return cacheEntry.data;
   }
 
-  let usedQuery = query;
-  let offers = await fetchBuscapeOffers(query);
-
-  if (offers.length < 2 && primaryQuery && primaryQuery !== query) {
-    const fbOffers = await fetchBuscapeOffers(primaryQuery);
-    if (fbOffers.length > offers.length) {
-      offers = fbOffers;
-      usedQuery = primaryQuery;
+  async function querySingle(q) {
+    if (!q) return null;
+    let offers = await fetchBuscapeOffers(q);
+    if (offers.length < 2 && q.split(' ').length > 2) {
+      const shorter = q.split(' ').slice(0, 2).join(' ');
+      const sh = await fetchBuscapeOffers(shorter);
+      if (sh.length > offers.length) {
+        offers = sh;
+        q = shorter;
+      }
     }
-  }
-
-  // Se ainda voltou vazio, tenta com as 2 palavras principais
-  if (offers.length < 2 && usedQuery.split(' ').length > 2) {
-    const shorter = usedQuery.split(' ').slice(0, 2).join(' ');
-    const shOffers = await fetchBuscapeOffers(shorter);
-    if (shOffers.length > offers.length) {
-      offers = shOffers;
-      usedQuery = shorter;
+    const titleIsAccessory = ACCESSORY_RX.test(String(title || ''));
+    if (!titleIsAccessory) {
+      const nonAcc = offers.filter((o) => !ACCESSORY_RX.test(o.name));
+      if (nonAcc.length >= 2) offers = nonAcc;
     }
+    if (offers.length < 2) return null;
+
+    const qWords = new Set(normalizeWords(q));
+    const scored = offers.map((o) => {
+      const oWords = normalizeWords(o.name);
+      let overlap = 0;
+      for (const w of oWords) if (qWords.has(w)) overlap++;
+      return { ...o, overlap };
+    });
+    const bestOverlap = Math.max(...scored.map((s) => s.overlap));
+    const minOverlap = bestOverlap >= 2 ? 2 : bestOverlap;
+    const relevant = minOverlap >= 1 ? scored.filter((s) => s.overlap >= minOverlap) : scored;
+    if (relevant.length === 0) return null;
+
+    const sorted = [...relevant].sort((a, b) => a.price - b.price);
+    const trimmed = sorted.length >= 4 ? sorted.slice(0, Math.ceil(sorted.length * 0.65)) : sorted;
+    const prices = trimmed.map((x) => x.price);
+    const marketMin = prices[0];
+    const secondLowest = prices[Math.min(1, prices.length - 1)];
+    const p50Idx = Math.min(prices.length - 1, Math.floor(prices.length * 0.5));
+    return {
+      found: true,
+      query: q,
+      marketMin,
+      marketCompetitive: Number(Math.min(secondLowest, marketMin * 1.55).toFixed(2)),
+      marketMedian: Number(prices[p50Idx].toFixed(2)),
+      offersCount: trimmed.length,
+      sampleOffers: trimmed.slice(0, 4).map((x) => ({ name: x.name.slice(0, 65), price: x.price })),
+    };
   }
 
-  // Remove acessórios avulsos (ex.: "controle remoto para projetor" a R$ 25) se o produto principal não for acessório
-  const titleIsAccessory = ACCESSORY_RX.test(String(title || ''));
-  if (!titleIsAccessory) {
-    const nonAcc = offers.filter((o) => !ACCESSORY_RX.test(o.name));
-    if (nonAcc.length >= 2) offers = nonAcc;
+  // Consulta AMBAS (título do próprio produto E nicho limpo PT-BR) e usa SEMPRE o MENOR preço de mercado real!
+  // Isso impede que um copo elétrico ou lavadora facial herde o preço de R$ 605 de uma cafeteira espresso!
+  const ownRes = await querySingle(primaryQuery);
+  const fbRes = cleanFallback && cleanFallback !== primaryQuery ? await querySingle(cleanFallback) : null;
+
+  let chosen = null;
+  if (ownRes && fbRes) {
+    chosen = ownRes.marketCompetitive <= fbRes.marketCompetitive ? ownRes : fbRes;
+  } else if (ownRes) {
+    chosen = ownRes;
+  } else if (fbRes) {
+    // Só aceita fallback do nicho se o próprio título contiver pelo menos 1 palavra-chave do nicho!
+    const titleNorm = new Set(normalizeWords(title));
+    const fbWords = normalizeWords(cleanFallback);
+    const matchesNiche = fbWords.some((w) => titleNorm.has(w));
+    if (matchesNiche) chosen = fbRes;
   }
 
-  if (offers.length === 0) {
-    const empty = { found: false, query: usedQuery, offersCount: 0, sampleOffers: [] };
+  if (!chosen) {
+    const empty = { found: false, query: primaryQuery || cleanFallback, offersCount: 0, sampleOffers: [] };
     priceCache[cacheKey] = { ts: Date.now(), data: empty };
     return empty;
   }
 
-  // Pontua relevância do modelo comparado à busca usada
-  const qWords = new Set(normalizeWords(usedQuery));
-  const scored = offers.map((o) => {
-    const oWords = normalizeWords(o.name);
-    let overlap = 0;
-    for (const w of oWords) {
-      if (qWords.has(w)) overlap++;
-    }
-    return { ...o, overlap };
-  });
-
-  const bestOverlap = Math.max(...scored.map((s) => s.overlap));
-  const minOverlap = bestOverlap >= 2 ? 2 : bestOverlap;
-  const relevant = minOverlap >= 1 ? scored.filter((s) => s.overlap >= minOverlap) : scored;
-  const sorted = [...relevant].sort((a, b) => a.price - b.price);
-
-  // Remove outliers extremos de cima (produtos de marca cara/industrial)
-  const trimmed = sorted.length >= 4 ? sorted.slice(0, Math.ceil(sorted.length * 0.65)) : sorted;
-  const prices = trimmed.map((x) => x.price);
-  const marketMin = prices[0];
-  // Dropshipping compete direto com os anúncios mais baratos do mesmo modelo genérico no ML/Shopee (entre 1º e 2º menor preço real)
-  const secondLowest = prices[Math.min(1, prices.length - 1)];
-  const p50Idx = Math.min(prices.length - 1, Math.floor(prices.length * 0.5));
-  const marketCompetitive = Number(Math.min(secondLowest, marketMin * 1.55).toFixed(2));
-  const marketMedian = Number(prices[p50Idx].toFixed(2));
-
-  const result = {
-    found: true,
-    query: usedQuery,
-    marketMin,
-    marketCompetitive,
-    marketMedian,
-    offersCount: trimmed.length,
-    sampleOffers: trimmed.slice(0, 4).map((x) => ({ name: x.name.slice(0, 65), price: x.price })),
-  };
-
-  priceCache[cacheKey] = { ts: Date.now(), data: result };
+  priceCache[cacheKey] = { ts: Date.now(), data: chosen };
   saveCache();
-  return result;
+  return chosen;
 }
 
 /**
@@ -237,9 +236,47 @@ async function evaluateRealMarketPricing({ title, costBrl, minMarginPct = 25, fa
   };
 }
 
+// Identificação Visual pela Foto (estilo Google Lens via Gemini Vision):
+// Olha a imagem real do produto para confirmar o nome exato no Brasil antes de pesquisar o preço de mercado!
+async function identifyProductByImage(imageUrl, rawTitle, geminiKey) {
+  if (!geminiKey || !imageUrl || !/^https?:\/\//i.test(imageUrl)) return '';
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 7000);
+    const imgResp = await fetch(imageUrl, { signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0' } });
+    clearTimeout(t);
+    if (!imgResp.ok) return '';
+    const mimeType = (imgResp.headers.get('content-type') || 'image/jpeg').split(';')[0];
+    const buf = Buffer.from(await imgResp.arrayBuffer());
+    if (buf.length > 4 * 1024 * 1024) return '';
+    const base64 = buf.toString('base64');
+
+    const prompt = `Olhe a foto deste produto (título original: "${String(rawTitle || '').slice(0, 100)}").
+Responda APENAS o nome exato e comercial deste produto em português do Brasil (3 a 7 palavras, sem aspas, sem inglês, como um cliente buscaria no Mercado Livre, ex: "Mini Projetor Portátil Smart Wi-Fi" ou "Escova Elétrica de Limpeza Facial").`;
+
+    for (const model of ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash']) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ inline_data: { mime_type: mimeType, data: base64 } }, { text: prompt }] }],
+          generationConfig: { temperature: 0.2 },
+        }),
+      });
+      if (!r.ok) continue;
+      const d = await r.json();
+      const out = String(d?.candidates?.[0]?.content?.parts?.[0]?.text || '').replace(/^["'\s]+|["'\s]+$/g, '').trim();
+      if (out && out.length >= 6 && out.length <= 75) return out;
+    }
+  } catch {}
+  return '';
+}
+
 module.exports = {
   buildSearchQuery,
   lookupBrazilMarketPrice,
   evaluateRealMarketPricing,
+  identifyProductByImage,
   saveCache,
 };

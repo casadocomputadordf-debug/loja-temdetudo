@@ -1,6 +1,6 @@
 const { db, getSettings, updateSettings, logAutomation } = require('../db');
 const { guardProductBeforeSave } = require('./market_guard');
-const { evaluateRealMarketPricing } = require('./live_market_price');
+const { evaluateRealMarketPricing, identifyProductByImage } = require('./live_market_price');
 
 const CJ_BASE = 'https://developers.cjdropshipping.com/api2.0/v1';
 
@@ -145,6 +145,27 @@ async function importFromCj({
     );
     // Trava anti-inglês: nunca publica produto com título cru em inglês na vitrine!
     if (!enriched || !enriched.title || looksEnglish(enriched.title)) continue;
+
+    // Se há busca PT-BR do nicho (ex: "cafeteira espresso portatil"), exige que o produto da CJ realmente seja desse nicho (evita copo elétrico ou lavadora facial entrarem como cafeteira!)
+    if (searchPt) {
+      const normTitle = enriched.title.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const nicheCoreWords = searchPt
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w) => w.length >= 4);
+      const hasMatch = nicheCoreWords.some((w) => normTitle.includes(w.slice(0, Math.min(w.length, 6))));
+      if (!hasMatch) continue;
+    }
+
+    // Na dúvida ou para itens de maior valor (>= R$ 60), analisa a FOTO REAL (estilo Google Lens via Gemini Vision) para confirmar o nome exato antes de precificar!
+    if (settings.gemini_api_key && images[0] && (costCjBrl >= 60 || enriched.title.length > 52)) {
+      const visualName = await identifyProductByImage(images[0], rawTitleEn, settings.gemini_api_key);
+      if (visualName && !looksEnglish(visualName)) {
+        enriched.title = visualName;
+      }
+    }
 
     // REGRA OBRIGATÓRIA ABSOLUTA: consulta o preço REAL do mesmo modelo no varejo brasileiro (Mercado Livre / Amazon / Shopee via Buscapé) ANTES de cadastrar!
     // ZERO EXCEÇÕES: se não houver prova de preço competitivo no Brasil (ou se o fornecedor for caro demais), BLOQUEIA!

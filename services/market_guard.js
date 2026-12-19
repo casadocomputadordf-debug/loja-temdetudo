@@ -145,11 +145,29 @@ function sanitizeProductTitle(rawTitle) {
   for (const [rx, rep] of replacements) {
     t = t.replace(rx, rep);
   }
-  // Remove preposição solta no final de títulos truncados ("... para", "... com", "... de")
-  t = t.replace(/[,\-–\s]+(para|com|de|da|do|em|e|ou|no|na|por|que)$/i, '').trim();
-  // Remove palavras duplicadas consecutivas
-  t = t.replace(/\b(\w{3,})\s+\1\b/gi, '$1').replace(/\s{2,}/g, ' ').trim();
-  return t;
+  // Remove preposição/artigo solto no final de títulos truncados ("... para", "... com", "... de")
+  t = t.replace(/[,\-–:\s]+(para|com|de|da|do|dos|das|em|e|ou|no|na|nos|nas|por|que|a|o|as|os|um|uma)$/i, '').trim();
+
+  // Remove palavras REPETIDAS em qualquer posição do título (ex: "Automotivo Bluetooth Mp3 Automotivo ... Bluetooth")
+  const KEEP_REPEAT = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'em', 'com', 'para', 'por', 'no', 'na', 'a', 'o', '1', '2', '3']);
+  const seen = new Set();
+  const dedupedWords = [];
+  for (const w of t.split(/\s+/)) {
+    const norm = w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!norm) continue;
+    if (!KEEP_REPEAT.has(norm) && norm.length >= 3) {
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+    }
+    dedupedWords.push(w);
+  }
+  t = dedupedWords.join(' ').replace(/\s{2,}/g, ' ').trim();
+  // Re-limpa preposição solta no final após deduplicar
+  t = t.replace(/[,\-–:\s]+(para|com|de|da|do|dos|das|em|e|ou|no|na|nos|nas|por|que|a|o|as|os|um|uma)$/i, '').trim();
+  if (t.length > 64) {
+    t = t.slice(0, 64).replace(/\s+\S*$/, '').replace(/[,\-–:\s]+(para|com|de|da|do|em|e|ou|no|na|por|que)?$/i, '').trim();
+  }
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
 }
 
 // Correção automática de categoria incompatível

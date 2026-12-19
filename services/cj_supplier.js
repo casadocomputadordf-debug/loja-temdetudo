@@ -86,6 +86,7 @@ async function importFromCj({
 
   const imported = [];
   const checkExistingPid = db.prepare('SELECT 1 FROM products WHERE supplier_url LIKE ? OR slug LIKE ? LIMIT 1');
+  const checkExistingTitle = db.prepare('SELECT 1 FROM products WHERE LOWER(title) = LOWER(?) LIMIT 1');
   const insertProd = db.prepare(`
     INSERT OR IGNORE INTO products (
       slug, title, category, short_description, description_html, image_url,
@@ -191,6 +192,14 @@ async function importFromCj({
       weightG: d.productWeight,
     });
     if (!layer1.approved) continue;
+
+    // Usa sempre o título limpo PT-BR (sem palavras repetidas nem inglês) e bloqueia títulos duplicados!
+    const cleanFinalTitle = layer1.title || enriched.title;
+    if (!cleanFinalTitle || checkExistingTitle.get(cleanFinalTitle)) continue;
+    enriched.title = cleanFinalTitle;
+    enriched.short_description = `${cleanFinalTitle} — praticidade real no seu dia a dia com acabamento caprichado, entrega rastreada e garantia de 90 dias.`;
+    enriched.description_html = `<p><strong>${cleanFinalTitle}</strong></p><p>Criado para facilitar a sua rotina de <strong>${layer1.category || category}</strong> com praticidade, estilo e eficiência desde o primeiro uso.</p><ul><li>✨ Acabamento selecionado e fácil de usar no dia a dia</li><li>📦 Conferido em embalagem reforçada antes do envio</li><li>🚚 Código de rastreio completo + garantia de 90 dias</li></ul>`;
+    enriched.whats_in_box = `1x ${cleanFinalTitle}\n1x Embalagem reforçada para envio seguro`;
 
     let costBrl = costCjBrl;
     let salePrice = liveCheck.approved ? Math.min(liveCheck.price, layer1.price) : layer1.price;

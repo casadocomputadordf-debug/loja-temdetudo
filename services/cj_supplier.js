@@ -182,12 +182,10 @@ async function importFromCj({
     const slug = `${slugify(enriched.title)}-${String(pid).slice(-5).toLowerCase()}`;
 
     const specs = {
-      'Código / SKU Fornecedor': d.productSku || pid,
-      'Fornecedor Oficial': 'CJ Dropshipping',
-      'Peso Real': d.productWeight ? `${d.productWeight} g` : 'Conforme fabricante',
       'Material': enriched.material,
-      'Embalagem': 'Embalagem reforçada para envio seguro',
-      'Fotos Reais Disponíveis': `${images.length} ângulos`,
+      'Peso Aproximado': d.productWeight ? `${d.productWeight} g` : 'Leve e prático',
+      'Garantia': '90 dias contra defeitos de fabricação',
+      'Envio': 'Embalagem reforçada com código de rastreio',
     };
 
     // Extrai variantes reais (Cor/Modelo/Tamanho) com foto exata + VID exato (tradução instantânea na vitrine)

@@ -69,9 +69,12 @@ setupCron();
 // ---------- PUBLIC STOREFRONT API ----------
 app.get('/api/store', (req, res) => {
   const s = getSettings();
-  const products = db
+  const rawProducts = db
     .prepare('SELECT * FROM products WHERE active = 1 ORDER BY id DESC')
     .all();
+
+  // Remove informações internas de fornecedor/custo antes de enviar para a vitrine pública do cliente
+  const products = rawProducts.map(({ cost_price, supplier_name, supplier_url, ...pub }) => pub);
 
   const categories = [...new Set(products.map((p) => p.category))];
 
@@ -949,8 +952,10 @@ app.listen(PORT, () => {
   console.log(`\n🚀 Loja TemDeTudo rodando em http://localhost:${PORT}`);
   console.log(`⚙️  Painel Admin & Robôs em http://localhost:${PORT}/admin (senha: ${ADMIN_PASSWORD})\n`);
 
-  // Garante tradução PT-BR em qualquer produto que tenha escapado em inglês
-  translateExistingEnglishProducts().catch(() => {});
+  // Garante tradução PT-BR e dispara o Agente 5 (Curador Visual & Copy PT-BR com Visão IA) automaticamente em segundo plano
+  translateExistingEnglishProducts()
+    .then(() => runTitleCleanerAgent(60))
+    .catch(() => {});
 
   // Auto-preenchimento 100% autônomo na inicialização: se a loja subir com menos de 500 produtos e tiver CJ_API_KEY, o Agente Turbo já completa automaticamente até 500 produtos reais em PT-BR!
   const s = getSettings();

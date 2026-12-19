@@ -348,7 +348,11 @@ function openProduct(id) {
 
   let specs = {};
   try { specs = JSON.parse(p.specs_json || '{}'); } catch {}
-  const specEntries = Object.entries(specs).filter(([k, v]) => k && v);
+  const INTERNAL_SPEC_RX = /fornecedor|sku|cj|compara[cç][aã]o|mercado|shopee|amazon|aliexpress|ref\./i;
+  const INTERNAL_VAL_RX = /cj\s*dropshipping|aliexpress|shopee|mercado\s*livre|fornecedor/i;
+  const specEntries = Object.entries(specs).filter(
+    ([k, v]) => k && v && !INTERNAL_SPEC_RX.test(String(k)) && !INTERNAL_VAL_RX.test(String(v))
+  );
   const specsRows =
     specEntries.length > 0
       ? specEntries
@@ -357,7 +361,7 @@ function openProduct(id) {
               `<tr><td style="padding:5px 0; color:var(--muted); border-bottom:1px solid #e2e8f0;">${k}</td><td style="padding:5px 0; font-weight:600; text-align:right; border-bottom:1px solid #e2e8f0;">${v}</td></tr>`
           )
           .join('')
-      : `<tr><td style="padding:5px 0; color:var(--muted);">Categoria</td><td style="padding:5px 0; font-weight:600; text-align:right;">${p.category}</td></tr>`;
+      : `<tr><td style="padding:5px 0; color:var(--muted);">Categoria</td><td style="padding:5px 0; font-weight:600; text-align:right;">${p.category}</td></tr><tr><td style="padding:5px 0; color:var(--muted);">Garantia</td><td style="padding:5px 0; font-weight:600; text-align:right;">90 dias contra defeitos</td></tr>`;
 
   const thumbsHtml =
     gallery.length > 1

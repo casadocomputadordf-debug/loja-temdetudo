@@ -135,20 +135,69 @@ const FALLBACK_TRENDING_POOL = [
 ];
 
 async function callGemini(prompt, apiKey) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.8 },
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(`Gemini HTTP ${res.status}`);
+  const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  let lastErr = 'Gemini indisponível';
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.7 },
+        }),
+      });
+      if (!res.ok) {
+        lastErr = `Gemini ${model} HTTP ${res.status}`;
+        continue;
+      }
+      const data = await res.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (text) return text;
+    } catch (e) {
+      lastErr = e.message;
+    }
   }
-  const data = await res.json();
-  return data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  throw new Error(lastErr);
+}
+
+// Visão Computacional (estilo Google Lens): analisa a FOTO REAL do produto para identificar o nome exato no Brasil
+async function callGeminiVision(prompt, imageUrl, apiKey) {
+  if (!apiKey || !imageUrl || !/^https?:\/\//i.test(imageUrl)) return '';
+  try {
+    const imgResp = await fetch(imageUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!imgResp.ok) return '';
+    const mimeType = (imgResp.headers.get('content-type') || 'image/jpeg').split(';')[0];
+    const buf = Buffer.from(await imgResp.arrayBuffer());
+    if (buf.length > 4 * 1024 * 1024) return '';
+    const base64 = buf.toString('base64');
+
+    const models = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+    for (const model of models) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { inline_data: { mime_type: mimeType, data: base64 } },
+                { text: prompt },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.4 },
+        }),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (text) return text;
+    }
+  } catch {}
+  return '';
 }
 
 function extractJson(text) {
@@ -306,12 +355,17 @@ async function runCampaignCreatorRobot(productId = null) {
     let items = null;
     if (apiKey) {
       try {
-        const prompt = `Crie 3 peças de marketing em português do Brasil para o produto "${p.title}" (${p.short_description}), preço R$ ${priceFmt} (de R$ ${compareFmt}, no Pix R$ ${pixPrice}) da loja ${settings.store_name}.
+        const prompt = `Você é um estrategista de marketing de experiência inspirado no estilo **Rafael Liporace** (storytelling autêntico, foco na experiência/transformação, fator surpresa nos primeiros 3 segundos, tom próximo de comunidade — nunca propaganda robótica de catálogo).
+Crie 3 peças de marketing em português do Brasil para o produto "${p.title}" (${p.short_description}), preço R$ ${priceFmt} (de R$ ${compareFmt}, no Pix R$ ${pixPrice}) da loja ${settings.store_name}.
+REGRAS:
+- Venda a EXPERIÊNCIA e o alívio no dia a dia, não só ficha técnica.
+- Comece com um gancho criativo e inusitado que prenda atenção em 3 segundos.
+- NUNCA mencione fornecedor, importação ou termos técnicos em inglês.
 Responda APENAS um array JSON com 3 objetos:
 [
-  {"channel": "Reels / TikTok", "headline": "Gancho curto viral", "content": "Roteiro de 20s com cena, fala e CTA"},
-  {"channel": "Instagram / Meta Ads", "headline": "Título do anúncio", "content": "Copy completa pronta para patrocinar"},
-  {"channel": "WhatsApp / Recuperação", "headline": "Oferta direta", "content": "Mensagem amigável com cupom BEMVINDO10"}
+  {"channel": "Reels / TikTok (Estilo Liporace)", "headline": "Gancho criativo de 3s", "content": "Roteiro de 20s com cena real, quebra de padrão, experiência prática e CTA"},
+  {"channel": "Instagram / Meta Ads", "headline": "Título magnético focado em experiência", "content": "Copy envolvente pronta para patrocinar"},
+  {"channel": "WhatsApp / Comunidade", "headline": "Recomendação de amigo", "content": "Mensagem calorosa e natural com cupom BEMVINDO10"}
 ]`;
         const text = await callGemini(prompt, apiKey);
         const parsed = extractJson(text);
@@ -582,13 +636,26 @@ async function runSalesRecoveryAgent() {
   return { pending_count: pending.length, sent_auto: recoveredCount, messages };
 }
 
-// AGENTE OTIMIZADOR DE TÍTULOS: só renomeia títulos longos/robóticos para português comercial natural (NUNCA apaga produto!)
+// AGENTE 5 — CURADOR VISUAL & COPYWRITER PT-BR (Estilo Google Lens + Marketing de Experiência Liporace)
+// 1. Analisa a FOTO REAL do produto (Gemini Vision) para identificar o nome exato como é chamado no Brasil (nunca tradução literal!)
+// 2. Remove 100% de inglês solto e qualquer menção a fornecedor nas descrições/especificações
+// 3. Reescreve descrição persuasiva focada na experiência real do cliente
+const BAD_TITLE_RX = /\b(black\s*tape|eye\s*shadow|cleaning|head-?mounted|wireless|waterproof|portable|holder|stand|brush|lamp|light|watch|bag|case|cover|strap|charger|earbuds|speaker|outdoor|indoor|home|kitchen|bathroom|car|dog|cat|beauty|face|hair|skin|tool|pcs|piece|inch|rechargeable|electric|automatic|foldable|adjustable|stainless|steel|plastic|magnetic|vacuum|humidifier|projector|camera|toy|kids|baby|men|women|clipper|curler|scrubber|windproof|self-?n?squeeze|lazy|wash-?free|doorplate|iron\s*vintage|country|multipeler|chopper|crossbody|saco\s+de\s+cintura|bolsa\s+de\s+cintura|trela|pregui[cç]oso|telem[oó]vel|telefone\s+m[oó]vel|p[ií]lula|leguminosas|charge|bluetooth\s+video|gamepad)\b/i;
+
 function quickCleanPtTitle(raw) {
   let s = String(raw || '').trim();
   const reps = [
     [/à prova d['’]?waterproof|waterproof/gi, 'Impermeável'],
-    [/saco de cintura/gi, 'Pochete'],
-    [/bolsa de cintura/gi, 'Pochete'],
+    [/head-?mounted/gi, 'Lanterna de Cabeça'],
+    [/eye\s*shadow/gi, 'de Maquiagem'],
+    [/black\s*tape/gi, 'Fita Adesiva Preta'],
+    [/self-?n?squeeze/gi, 'Autolimpante'],
+    [/wash-?free/gi, 'Fácil de Lavar'],
+    [/\blazy\b/gi, 'Prático'],
+    [/\bcleaning\b/gi, 'Limpeza'],
+    [/\bcharge\b/gi, 'Carregador'],
+    [/\bgamepad\b/gi, 'Controle'],
+    [/saco de cintura|bolsa de cintura/gi, 'Pochete'],
     [/crossbody/gi, 'Transversal'],
     [/um ombro/gi, 'de Ombro'],
     [/telefone móvel|telemóvel/gi, 'Celular'],
@@ -596,78 +663,122 @@ function quickCleanPtTitle(raw) {
     [/\bpreguiçoso\b/gi, 'Articulado'],
     [/\bmultipeler\b/gi, 'Multiuso'],
     [/\bchopper\b/gi, 'Triturador'],
+    [/\bleguminosas\b/gi, 'Legumes'],
+    [/\bp[ií]lula\b/gi, 'Comprimidos'],
     [/\bnovo\s+/i, ''],
     [/\s+-\s+/g, ' '],
   ];
   for (const [rx, rep] of reps) s = s.replace(rx, rep);
-  // Remove palavras duplicadas consecutivas e limpa espaços
-  s = s.replace(/\b(\w+)(\s+\1\b)+/gi, '$1').replace(/\s+/g, ' ').trim();
-  if (s.length > 68) {
-    s = s.slice(0, 68).replace(/\s+\S*$/, '').trim();
+  s = s.replace(/\b(\w{2,})(\s+\1\b)+/gi, '$1').replace(/\s+/g, ' ').trim();
+  s = s.replace(/[,\-–\s]+(para|com|de|da|do|em|e|ou|no|na|por|que)$/i, '').trim();
+  if (s.length > 64) {
+    s = s.slice(0, 64).replace(/\s+\S*$/, '').replace(/[,\-–\s]+$/, '').trim();
   }
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : raw;
 }
 
-async function runTitleCleanerAgent(limit = 60) {
+function buildLiporaceDescription(title, category) {
+  const shortDesc = `${title} — praticidade real no seu dia a dia com acabamento caprichado, entrega rastreada e garantia de 90 dias.`;
+  const html = `<p><strong>${title}</strong></p><p>Pensado para transformar a sua rotina de <strong>${category || 'casa e dia a dia'}</strong> com muito mais praticidade, estilo e eficiência desde o primeiro uso.</p><ul><li>✨ Design funcional e acabamento de alta durabilidade</li><li>📦 Conferido antes do envio em embalagem reforçada</li><li>🚚 Envio com código de rastreio completo + garantia de 90 dias</li></ul>`;
+  return { shortDesc, html, box: `1x ${title}\n1x Embalagem reforçada para envio seguro` };
+}
+
+function cleanCustomerSpecs(specsJson) {
+  let specs = {};
+  try { specs = JSON.parse(specsJson || '{}'); } catch {}
+  const cleaned = {};
+  for (const [k, v] of Object.entries(specs)) {
+    if (!k || !v) continue;
+    if (/fornecedor|sku|cj|compara[cç][aã]o|mercado|shopee|amazon|aliexpress|ref\./i.test(k)) continue;
+    if (/cj\s*dropshipping|aliexpress|shopee|mercado\s*livre|fornecedor/i.test(String(v))) continue;
+    cleaned[k] = v;
+  }
+  if (!cleaned['Garantia']) cleaned['Garantia'] = '90 dias contra defeitos de fabricação';
+  return JSON.stringify(cleaned);
+}
+
+async function runTitleCleanerAgent(limit = 50) {
   const settings = getSettings();
   const gKey = (settings.gemini_api_key || process.env.GEMINI_API_KEY || '').trim();
-  const products = db
-    .prepare('SELECT id, title FROM products WHERE active = 1 ORDER BY LENGTH(title) DESC LIMIT ?')
-    .all(limit);
+  const allProducts = db.prepare('SELECT id, title, category, image_url, specs_json, short_description FROM products WHERE active = 1 ORDER BY id DESC').all();
 
-  const upd = db.prepare('UPDATE products SET title = ? WHERE id = ?');
+  // Prioriza produtos com inglês, tradução literal ou specs com fornecedor
+  const needsWork = allProducts.filter(
+    (p) =>
+      BAD_TITLE_RX.test(p.title || '') ||
+      String(p.title || '').length > 60 ||
+      /fornecedor|cj\s*dropshipping|sku/i.test(String(p.specs_json || '') + ' ' + String(p.short_description || ''))
+  );
+  const targets = (needsWork.length > 0 ? needsWork : allProducts).slice(0, limit);
+
+  const updFull = db.prepare(
+    'UPDATE products SET title = ?, short_description = ?, description_html = ?, whats_in_box = ?, specs_json = ? WHERE id = ?'
+  );
+
   let renamed = 0;
+  let visualVerified = 0;
 
-  if (gKey && products.length > 0) {
-    for (let i = 0; i < products.length; i += 25) {
-      const chunk = products.slice(i, i + 25);
-      const list = chunk.map((p) => `ID:${p.id} | ${p.title}`).join('\n');
-      try {
-        const prompt = `Reescreva os títulos abaixo para nomes CURTOS, NATURAIS e COMERCIAIS de loja brasileira (máximo 55 caracteres, sem palavras em inglês, sem tradução robótica, ex: "Pochete Masculina de Ombro Impermeável", "Guia Retrátil Automática para Cães").
-Responda APENAS um array JSON válido: [{"id":1,"title":"Nome Limpo"}]
+  for (const p of targets) {
+    const cleanSpecs = cleanCustomerSpecs(p.specs_json);
+    let newTitle = '';
+    let newShort = '';
+    let newHtml = '';
 
-${list}`;
-        const txt = await callGemini(prompt, gKey);
-        const m = txt.match(/\[[\s\S]*\]/);
-        if (m) {
-          const arr = JSON.parse(m[0]);
-          for (const it of arr) {
-            if (it.id && it.title) {
-              upd.run(String(it.title).trim().slice(0, 68), Number(it.id));
-              renamed++;
-            }
+    // 1. Se tiver Gemini Key e título suspeito/em inglês, usa VISÃO DE IMAGEM (estilo Google Lens!) para ver o produto real na foto
+    if (gKey && p.image_url && (BAD_TITLE_RX.test(p.title || '') || String(p.title || '').length > 56)) {
+      const visionPrompt = `Olhe atentamente para a FOTO deste produto (título atual: "${p.title}", categoria: "${p.category}").
+Identifique exatamente O QUE É este produto como ele é realmente chamado e vendido no Brasil (NÃO traduza literalmente do inglês!).
+Escreva um anúncio profissional em português do Brasil com foco na experiência e benefício real do cliente (estilo marketing de encantamento):
+- NUNCA use palavras em inglês (exceto termos aceitos no Brasil como LED, USB, Bluetooth, Pet, Kit, Smart).
+- NUNCA mencione fornecedor, importação, CJ ou SKU.
+
+Responda APENAS JSON válido:
+{
+  "title": "Nome exato e comercial do produto no Brasil (máximo 55 caracteres)",
+  "short_description": "1 frase magnética focada no benefício real para o cliente (máx 140 chars)",
+  "bullets": ["Benefício prático 1", "Benefício prático 2", "Benefício prático 3"]
+}`;
+      const vTxt = await callGeminiVision(visionPrompt, p.image_url, gKey);
+      const m = vTxt.match(/\{[\s\S]*\}/);
+      if (m) {
+        try {
+          const parsed = JSON.parse(m[0]);
+          if (parsed.title && !BAD_TITLE_RX.test(parsed.title)) {
+            newTitle = String(parsed.title).trim().slice(0, 62);
+            newShort = String(parsed.short_description || '').trim();
+            const bullets = Array.isArray(parsed.bullets) ? parsed.bullets.slice(0, 3) : [];
+            newHtml = `<p><strong>${newTitle}</strong></p><p>${newShort}</p>${bullets.length ? `<ul>${bullets.map((b) => `<li>✨ ${b}</li>`).join('')}</ul>` : ''}<p>🚚 Envio com código de rastreio para todo o Brasil e garantia de 90 dias.</p>`;
+            visualVerified++;
           }
-          continue;
-        }
-      } catch {}
-      // Fallback instantâneo Camada 1 se Gemini der 429
-      for (const p of chunk) {
-        const cleaned = quickCleanPtTitle(p.title);
-        if (cleaned !== p.title) {
-          upd.run(cleaned, p.id);
-          renamed++;
-        }
+        } catch {}
       }
     }
-  } else {
-    for (const p of products) {
-      const cleaned = quickCleanPtTitle(p.title);
-      if (cleaned !== p.title) {
-        upd.run(cleaned, p.id);
-        renamed++;
-      }
+
+    // 2. Fallback rápido e limpo se Gemini Vision não respondeu
+    if (!newTitle) {
+      newTitle = quickCleanPtTitle(p.title);
     }
+    const copy = buildLiporaceDescription(newTitle, p.category);
+    updFull.run(
+      newTitle,
+      newShort || copy.shortDesc,
+      newHtml || copy.html,
+      copy.box,
+      cleanSpecs,
+      p.id
+    );
+    renamed++;
   }
 
   logAutomation(
-    'Agente Otimizador de Títulos',
+    'Agente 5 (Curador Visual & Copy PT-BR)',
     'sucesso',
-    `${renamed} título(s) renomeado(s) para português natural e comercial (nenhum produto removido).`
+    `${renamed} anúncio(s) revisado(s) (${visualVerified} verificado(s) pela foto via Visão IA): títulos em PT-BR natural, copy estilo Liporace e dados de fornecedor removidos da vitrine.`
   );
-  return { renamed, checked: products.length };
+  return { renamed, visualVerified, checked: targets.length };
 }
 
-// Ciclo diário completo (Esquadrão 100% Autônomo: Tendências IA + Preço Competitivo + Campanhas + Recuperação)
+// Ciclo diário completo (Esquadrão 100% Autônomo: Tendências IA + Preço Real BR + Curador Visual PT-BR + Campanhas Liporace + Recuperação)
 async function runDailyAutomationCycle() {
   const settings = getSettings();
   let r6 = null;
@@ -677,9 +788,10 @@ async function runDailyAutomationCycle() {
     r7 = await runTrendingWinnersCjAgent();
   }
   const r8 = await runCompetitivePricingSyncAgent();
+  const rTitle = await runTitleCleanerAgent(40);
   const r2 = await runCampaignCreatorRobot();
   const r5 = await runSalesRecoveryAgent();
-  return { agente6: r6, agente7: r7, agente8: r8, robo2: r2, agente5: r5 };
+  return { agente6: r6, agente7: r7, agente8: r8, curadorVisual: rTitle, robo2: r2, agente5: r5 };
 }
 
 module.exports = {

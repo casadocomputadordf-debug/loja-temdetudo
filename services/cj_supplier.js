@@ -978,7 +978,7 @@ function stopMassCatalogExpansion() {
   massJobState.running = false;
 }
 
-async function startMassCatalogExpansion(targetTotal = 500) {
+async function startMassCatalogExpansion(targetTotal = 900) {
   if (massJobState.running) {
     return { alreadyRunning: true, status: getMassJobStatus() };
   }
@@ -986,13 +986,13 @@ async function startMassCatalogExpansion(targetTotal = 500) {
 
   massJobState = {
     running: true,
-    target: Number(targetTotal) || 500,
+    target: Number(targetTotal) || 900,
     added: 0,
     currentCategory: 'Iniciando...',
     startedAt: new Date().toISOString(),
   };
 
-  logAutomation('Agente Turbo (Escala 500)', 'sucesso', `Importação em massa iniciada em segundo plano (meta: ${massJobState.target} produtos reais).`);
+  logAutomation('Agente Turbo (Escala 900)', 'sucesso', `Importação em massa iniciada em segundo plano (meta: ${massJobState.target} produtos reais validados no mercado BR).`);
 
   // Pool equilibrado em 3 FAIXAS (👑 Linha Premium R$ 150-550 + ⭐ Intermediário R$ 50-150 + 🔥 Achadinhos até R$ 50)
   const megaPool = [
@@ -1136,10 +1136,10 @@ async function startMassCatalogExpansion(targetTotal = 500) {
           await sleep(800);
         }
         round++;
-        if (round >= 12) break;
+        if (round >= 20) break;
       }
       logAutomation(
-        'Agente Turbo (Escala 500)',
+        'Agente Turbo (Escala 900)',
         'sucesso',
         `Escala em massa concluída! +${massJobState.added} novos produtos reais adicionados (total ativo: ${db.prepare('SELECT COUNT(*) as c FROM products WHERE active = 1').get().c}).`
       );

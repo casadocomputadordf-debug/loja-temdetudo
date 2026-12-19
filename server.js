@@ -478,7 +478,7 @@ app.get('/api/admin/overview', requireAdmin, (req, res) => {
 
 app.post('/api/admin/robots/mass-import', requireAdmin, async (req, res) => {
   try {
-    const target = Math.min(600, Math.max(20, Number(req.body?.target || 500)));
+    const target = Math.min(1200, Math.max(20, Number(req.body?.target || 900)));
     const result = await startMassCatalogExpansion(target);
     res.json({ ok: true, ...result });
   } catch (err) {
@@ -957,12 +957,12 @@ app.listen(PORT, () => {
     .then(() => runTitleCleanerAgent(60))
     .catch(() => {});
 
-  // Auto-preenchimento 100% autônomo na inicialização: se a loja subir com menos de 500 produtos e tiver CJ_API_KEY, o Agente Turbo já completa automaticamente até 500 produtos reais em PT-BR!
+  // Auto-preenchimento 100% autônomo na inicialização: se a loja subir com menos de 900 produtos e tiver CJ_API_KEY, o Agente Turbo completa automaticamente até 900 produtos reais competitivos no mercado BR!
   const s = getSettings();
   const count = db.prepare('SELECT COUNT(*) as c FROM products WHERE active = 1').get().c;
-  if (count < 500 && (s.cj_api_key || process.env.CJ_API_KEY)) {
-    logAutomation('Sistema Autônomo', 'sucesso', `Loja iniciada com ${count} produto(s) e CJ conectada — disparando Agente Turbo em segundo plano rumo a 500 produtos reais em PT-BR...`);
-    startMassCatalogExpansion(500).catch((err) =>
+  if (count < 900 && (s.cj_api_key || process.env.CJ_API_KEY)) {
+    logAutomation('Sistema Autônomo', 'sucesso', `Loja iniciada com ${count} produto(s) e CJ conectada — disparando Agente Turbo em segundo plano rumo a 900 produtos reais em PT-BR...`);
+    startMassCatalogExpansion(900).catch((err) =>
       logAutomation('Sistema Autônomo', 'aviso', `Falha no auto-preenchimento inicial: ${err.message}`)
     );
   }
